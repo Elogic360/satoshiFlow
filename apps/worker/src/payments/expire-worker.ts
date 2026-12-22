@@ -1,5 +1,6 @@
 import { QUEUE_NAMES, type PaymentStatus } from '@satoshiflow/contracts';
 import { transitionPayment } from '@satoshiflow/database';
+import { metrics } from '@satoshiflow/observability';
 import { Worker, type ConnectionOptions, type Job } from 'bullmq';
 
 export const PAYMENTS_EXPIRE_QUEUE = QUEUE_NAMES[4]; // sf.payments.expire
@@ -124,6 +125,7 @@ export async function processExpirePaymentsJob(
     if (deps.onExpired) {
       await deps.onExpired(updated);
     }
+    metrics.recordPaymentIntent('expired', 'AUTO');
     expired.push(payment.id);
   }
 

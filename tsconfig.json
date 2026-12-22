@@ -9,6 +9,7 @@
     { "path": "packages/database" },
     { "path": "packages/blockchain" },
     { "path": "packages/money" },
+    { "path": "packages/observability" },
     { "path": "packages/sdk-js" },
     { "path": "apps/api" },
     { "path": "apps/worker" },

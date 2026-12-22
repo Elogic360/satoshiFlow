@@ -2,8 +2,14 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { loadConfig, type AppConfig } from '@satoshiflow/config';
+import { loadConfig, parseCorsAllowedOrigins, type AppConfig } from '@satoshiflow/config';
 import { SatoshiFlowError, SimulationDisabledError } from '@satoshiflow/contracts';
+import {
+  REQUEST_ID_HEADER,
+  buildPinoRedactOptions,
+  metrics,
+  resolveRequestId,
+} from '@satoshiflow/observability';
 import {
   createApiKeyRequestSchema,
   createPaymentRequestSchema,
@@ -21,7 +27,7 @@ import {
 } from '@satoshiflow/validation';
 import { encryptAesGcm, hashPassword } from './lib/crypto.js';
 import { sendError } from './errors.js';
-import { getHealthStatus } from './health.js';
+import { getHealthStatus, getReadinessStatus } from './health.js';
 import { authPlugin } from './plugins/auth.js';
 import { idempotencyPlugin, maybeReplayIdempotent } from './plugins/idempotency.js';
 import { ApiKeyService, toPublicApiKey } from './services/api-keys.js';
@@ -199,58 +205,112 @@ export async function buildApp(
       options.logger === undefined
         ? {
             level: config.env.NODE_ENV === 'test' ? 'silent' : 'info',
-            redact: {
-              paths: [
-                'req.headers.authorization',
-                'req.headers["x-api-key"]',
-                'req.headers["idempotency-key"]',
-                'body.password',
-                'body.refreshToken',
-                'body.credentialHex',
-                'body.secret',
-                '*.macaroon',
-                '*.password',
-                '*.apiKey',
-              ],
-              censor: '[Redacted]',
-            },
+            redact: buildPinoRedactOptions(),
           }
         : options.logger,
-    genReqId: () => `req_${cryptoRandom()}`,
-    requestIdHeader: 'x-request-id',
+    genReqId: (req) => resolveRequestId(req.headers[REQUEST_ID_HEADER]),
+    requestIdHeader: REQUEST_ID_HEADER,
   });
 
   await app.register(helmet, { global: true });
+
+  const corsOrigins = parseCorsAllowedOrigins(config.env);
   await app.register(cors, {
-    origin: true,
+    origin: (origin, cb) => {
+      // Non-browser / same-origin tools send no Origin header.
+      if (!origin) {
+        cb(null, true);
+        return;
+      }
+      cb(null, corsOrigins.includes(origin));
+    },
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Idempotency-Key',
+      'X-Request-Id',
+      'X-Api-Key',
+    ],
+    exposedHeaders: ['X-Request-Id', 'Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'],
+    credentials: false,
+    maxAge: 600,
   });
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
+    addHeaders: {
+      'x-ratelimit-limit': true,
+      'x-ratelimit-remaining': true,
+      'x-ratelimit-reset': true,
+      'retry-after': true,
+    },
   });
 
   await app.register(authPlugin, { authService: auth, apiKeyService: apiKeys });
   await app.register(idempotencyPlugin, { store });
 
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header(REQUEST_ID_HEADER, request.id);
+    (request as { __metricsStart?: bigint }).__metricsStart = process.hrtime.bigint();
+  });
+
+  app.addHook('onResponse', async (request, reply) => {
+    const start = (request as { __metricsStart?: bigint }).__metricsStart;
+    const durationSeconds =
+      start !== undefined ? Number(process.hrtime.bigint() - start) / 1e9 : 0;
+    const route =
+      (request.routeOptions?.url as string | undefined) ??
+      request.url.split('?')[0] ??
+      'unknown';
+    metrics.recordHttpRequest(request.method, route, reply.statusCode, durationSeconds);
+  });
+
   app.setErrorHandler((error, request, reply) => sendError(reply, request, error));
 
-  // --- Health (user Phase 3 paths + contract aliases) ---
+  // --- Health: /healthz (liveness) + /readyz (readiness) + legacy aliases ---
+  app.get('/healthz', async () => getHealthStatus());
   app.get('/health/live', async () => getHealthStatus());
   app.get('/health', async () => getHealthStatus());
-  app.get('/health/ready', async (_req, reply) => {
-    const ok = await store.ping();
-    if (!ok) {
-      return reply.status(503).send({ status: 'not_ready', checks: { store: false } });
+
+  const runReadiness = async () =>
+    getReadinessStatus({
+      pingStore: () => store.ping(),
+      pingRedis: async () => Boolean(config.env.REDIS_URL),
+      bitcoinRpcInfo: bitcoinRpc
+        ? async () => {
+            const info = await bitcoinRpc.getblockchaininfo();
+            return { chain: info.chain };
+          }
+        : null,
+      requireBitcoinRpc: config.isProduction,
+    });
+
+  app.get('/readyz', async (_req, reply) => {
+    const result = await runReadiness();
+    if (result.status !== 'ready') {
+      return reply.status(503).send(result);
     }
-    return { status: 'ready', checks: { store: true } };
+    return result;
+  });
+  app.get('/health/ready', async (_req, reply) => {
+    const result = await runReadiness();
+    if (result.status !== 'ready') {
+      return reply.status(503).send(result);
+    }
+    return result;
   });
   app.get('/ready', async (_req, reply) => {
-    const ok = await store.ping();
-    if (!ok) {
-      return reply.status(503).send({ status: 'not_ready' });
+    const result = await runReadiness();
+    if (result.status !== 'ready') {
+      return reply.status(503).send(result);
     }
-    return { status: 'ready' };
+    return result;
+  });
+
+  app.get('/metrics', async (_req, reply) => {
+    reply.header('content-type', 'text/plain; version=0.0.4; charset=utf-8');
+    return metrics.renderPrometheus();
   });
 
   app.get('/openapi.json', async () => buildOpenApiDocument());
@@ -893,6 +953,3 @@ function webhookPublic(
   };
 }
 
-function cryptoRandom(): string {
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-}

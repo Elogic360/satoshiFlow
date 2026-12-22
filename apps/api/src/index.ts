@@ -1,5 +1,10 @@
 export { buildApp, type AppServices, type BuildAppOptions } from './app.js';
-export { getHealthStatus, type HealthStatus } from './health.js';
+export {
+  getHealthStatus,
+  getReadinessStatus,
+  type HealthStatus,
+  type ReadinessResult,
+} from './health.js';
 export { MemoryStore } from './store/memory-store.js';
 export type { AppStore } from './store/types.js';
 export {

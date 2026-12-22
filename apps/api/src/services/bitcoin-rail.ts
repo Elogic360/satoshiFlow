@@ -12,6 +12,7 @@ import {
 } from '@satoshiflow/blockchain';
 import { SatoshiFlowError } from '@satoshiflow/contracts';
 import type { OutputScriptType } from '@satoshiflow/money';
+import { metrics } from '@satoshiflow/observability';
 import { createPrefixedId } from '@satoshiflow/shared';
 import type { AppStore, BitcoinAttemptRecord, PaymentIntentRecord } from '../store/types.js';
 
@@ -187,6 +188,7 @@ export class BitcoinRailService {
       });
       feeObligationId = obligation.id;
       feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
+      metrics.recordFeeObligation('accrued');
     } else if (plan.kind === 'MERCHANT_PAID_PERIODIC' && input.payment.feeAmountSats > 0n) {
       feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
     }

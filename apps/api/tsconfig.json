@@ -18,6 +18,7 @@
     { "path": "../../packages/validation" },
     { "path": "../../packages/database" },
     { "path": "../../packages/money" },
+    { "path": "../../packages/observability" },
     { "path": "../../packages/blockchain" }
   ]
 }

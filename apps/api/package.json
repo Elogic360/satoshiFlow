@@ -30,6 +30,7 @@
     "@satoshiflow/contracts": "workspace:*",
     "@satoshiflow/database": "workspace:*",
     "@satoshiflow/money": "workspace:*",
+    "@satoshiflow/observability": "workspace:*",
     "@satoshiflow/shared": "workspace:*",
     "@satoshiflow/validation": "workspace:*",
     "argon2": "^0.45.3",

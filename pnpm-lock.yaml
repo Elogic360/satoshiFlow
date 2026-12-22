@@ -71,6 +71,9 @@ importers:
       '@satoshiflow/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@satoshiflow/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@satoshiflow/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -288,6 +291,9 @@ importers:
       '@satoshiflow/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@satoshiflow/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       bullmq:
         specifier: ^6.9.0
         version: 6.9.0(ioredis@6.2.0)(pg@8.23.0)
@@ -385,6 +391,15 @@ importers:
       '@satoshiflow/validation':
         specifier: workspace:*
         version: link:../validation
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@26.6.2)(jiti@2.7.0)(jsdom@31.3.0)(lightningcss@1.33.0)(tsx@4.23.16)(yaml@2.9.1)
+
+  packages/observability:
     devDependencies:
       typescript:
         specifier: ^5.9.3

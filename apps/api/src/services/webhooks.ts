@@ -13,6 +13,7 @@ export interface WebhookDeliveryJob {
   eventType: WebhookEventType;
   rawBody: string;
   attempt: number;
+  correlationId?: string;
 }
 
 export class WebhookService {
@@ -141,12 +142,16 @@ export function buildSignedWebhookHeaders(
   rawBody: string,
   eventType: WebhookEventType,
   deliveryId: string,
+  correlationId?: string,
 ): Record<string, string> {
+  const requestId = correlationId ?? `wh_${deliveryId}`;
   return {
     'Content-Type': 'application/json',
     'X-SatoshiFlow-Signature': signWebhookPayload(secret, rawBody),
     'X-SatoshiFlow-Event': eventType,
     'X-SatoshiFlow-Delivery-Id': deliveryId,
+    'x-request-id': requestId,
+    'x-correlation-id': requestId,
   };
 }
 

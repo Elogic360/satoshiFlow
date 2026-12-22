@@ -1,4 +1,5 @@
 import { SatoshiFlowError, type WebhookEventType } from '@satoshiflow/contracts';
+import { generateRequestId, metrics } from '@satoshiflow/observability';
 import { createPrefixedId } from '@satoshiflow/shared';
 import type { Queue } from 'bullmq';
 import type { AppStore, OutboxEventStoreRecord, WebhookDeliveryRecord } from '../store/types.js';
@@ -78,6 +79,7 @@ export class OutboxWriter {
             eventType: input.eventType,
             rawBody: JSON.stringify(input.payload),
             attempt: 1,
+            correlationId: generateRequestId('wh'),
           },
           {
             jobId: delivery.id,
@@ -90,6 +92,7 @@ export class OutboxWriter {
       }
     }
 
+    metrics.setOutboxLag(deliveries.filter((d) => d.status === 'PENDING').length);
     return { outbox: outboxResult.event, deliveries };
   }
 

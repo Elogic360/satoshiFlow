@@ -4,6 +4,7 @@ import {
   SatoshiFlowError,
   type PaymentStatus,
 } from '@satoshiflow/contracts';
+import { metrics } from '@satoshiflow/observability';
 import { createPrefixedId } from '@satoshiflow/shared';
 import { planOnChainFeeSplit, type OutputScriptType } from '@satoshiflow/money';
 import type { CreatePaymentRequest, PaymentResponse } from '@satoshiflow/validation';
@@ -114,6 +115,7 @@ export class PaymentService {
       });
       feeObligationId = obligation.id;
       feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
+      metrics.recordFeeObligation('accrued');
     }
 
     const now = new Date();

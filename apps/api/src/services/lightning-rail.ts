@@ -8,6 +8,7 @@ import {
   type LightningNodeClient,
 } from '@satoshiflow/blockchain';
 import { SatoshiFlowError } from '@satoshiflow/contracts';
+import { metrics } from '@satoshiflow/observability';
 import { createPrefixedId } from '@satoshiflow/shared';
 import type {
   AppStore,
@@ -77,6 +78,7 @@ export class LightningRailService {
           paidAt: null,
         });
         feeObligationId = obligation.id;
+        metrics.recordFeeObligation('accrued');
       }
     }
 

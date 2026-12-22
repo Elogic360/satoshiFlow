@@ -1,4 +1,5 @@
 import type { BitcoinRpcClient, LightningNodeClient } from '@satoshiflow/blockchain';
+import { metrics } from '@satoshiflow/observability';
 import { createPrefixedId } from '@satoshiflow/shared';
 import {
   PLATFORM_ACCOUNT_CODES,
@@ -207,6 +208,9 @@ export class ReconciliationEngine {
 
       const status =
         discrepancies.length === 0 ? 'CLEAN' : 'DISCREPANCIES_FOUND';
+      for (const d of discrepancies) {
+        metrics.recordReconciliationMismatch(d.kind);
+      }
       const finished =
         (await this.deps.store.updateReconciliationRun(run.id, {
           status,

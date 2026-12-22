@@ -43,6 +43,7 @@ describe('@satoshiflow/config', () => {
           SATOSHIFLOW_ENV: 'production',
           BITCOIN_NETWORK: 'regtest',
           ALLOW_PAYMENT_SIMULATION: 'true',
+          CORS_ALLOWED_ORIGINS: 'https://checkout.example,https://dashboard.example',
           SESSION_SECRET: 'super-secret-session-value',
           JWT_ACCESS_SECRET: 'jwt-access',
           API_KEY_PEPPER: 'pepper',
@@ -81,6 +82,7 @@ describe('@satoshiflow/config', () => {
         NODE_ENV: 'production',
         BITCOIN_NETWORK: 'mainnet',
         BITCOIN_RPC_PASSWORD: 'real-password',
+        CORS_ALLOWED_ORIGINS: 'https://checkout.example,https://dashboard.example',
         SESSION_SECRET: 'super-secret-session-value',
         JWT_ACCESS_SECRET: 'jwt-access-secret',
         JWT_REFRESH_SECRET: 'jwt-refresh-secret',
@@ -104,6 +106,7 @@ describe('@satoshiflow/config', () => {
           NODE_ENV: 'production',
           BITCOIN_NETWORK: 'mainnet',
           BITCOIN_RPC_PASSWORD: 'real-password',
+          CORS_ALLOWED_ORIGINS: 'https://checkout.example',
           SESSION_SECRET: 'super-secret-session-value',
           JWT_ACCESS_SECRET: 'jwt-access-secret',
           API_KEY_PEPPER: 'api-key-pepper',
@@ -116,3 +119,4 @@ describe('@satoshiflow/config', () => {
     ).toThrow(ConfigError);
   });
 });
+

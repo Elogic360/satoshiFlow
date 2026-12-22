@@ -1,6 +1,6 @@
 # SatoshiFlow Documentation Index
 
-**Last updated:** December 22, 2026 (Phase 1 infrastructure)
+**Last updated:** December 22, 2026 (Phase 10 — observability, security suite, runbooks, compliance gate)
 
 Legend:
 
@@ -9,6 +9,26 @@ Legend:
 | **Implemented (doc)** | Document describes verified current repository behavior and/or artifacts that exist in-tree |
 | **Target / Planned** | Document freezes architecture or contracts for future phases; code may not exist yet |
 | **Historical** | Pre–Phase 0 notes; may overclaim — prefer Phase 0 docs |
+
+---
+
+## Launch & compliance (Phase 10)
+
+| Document | Status |
+| --- | --- |
+| [LAUNCH_READINESS_CHECKLIST.md](./LAUNCH_READINESS_CHECKLIST.md) | **Implemented (doc)** — Phases 0–10 scorecard, proof gates, test pyramid |
+| [compliance/TANZANIA_MAINNET_GATE.md](./compliance/TANZANIA_MAINNET_GATE.md) | **Implemented (doc)** — pre-mainnet legal gate (engineering ≠ go-live) |
+
+---
+
+## Runbooks (Phase 10)
+
+| Document | Status |
+| --- | --- |
+| [runbooks/INCIDENT_RESPONSE.md](./runbooks/INCIDENT_RESPONSE.md) | **Implemented (doc)** |
+| [runbooks/REORG_AND_STUCK_PAYMENT.md](./runbooks/REORG_AND_STUCK_PAYMENT.md) | **Implemented (doc)** |
+| [runbooks/NODE_FAILOVER_AND_KEY_ROTATION.md](./runbooks/NODE_FAILOVER_AND_KEY_ROTATION.md) | **Implemented (doc)** |
+| [runbooks/RECONCILIATION_MISMATCH.md](./runbooks/RECONCILIATION_MISMATCH.md) | **Implemented (doc)** |
 
 ---
 
@@ -61,6 +81,8 @@ Legend:
 | --- | --- |
 | [testing/POLAR_SETUP.md](./testing/POLAR_SETUP.md) | **Implemented (doc)** — Polar DX; Docker Engine on Linux; no fake CLI |
 | [testing/REGTEST_GUIDE.md](./testing/REGTEST_GUIDE.md) | **Implemented (doc)** — Polar + headless Compose regtest |
+| `tests/security/*` | **Implemented** — secrets scan, confirm ban, non-custodial, OWASP, concurrency |
+| `scripts/perf/smoke-load.mjs` | **Implemented** — lightweight load smoke (`pnpm perf:smoke`) |
 
 ---
 
@@ -86,17 +108,19 @@ Legend:
 | [../docker-compose.yml](../docker-compose.yml) | **Implemented** — Postgres 16.6 + Valkey 8.0.2 |
 | [../docker-compose.regtest.yml](../docker-compose.regtest.yml) | **Implemented** — bitcoind 29.0 + 3× LND v0.19.3-beta |
 | `scripts/regtest/*` | **Implemented** — real RPC helpers (no fake settlement) |
-| `apps/api/server.js` | **Prototype only** — not production architecture |
-| `packages/database/prisma/schema.prisma` | **Sketch present** — runtime still raw SQL |
-| `packages/config`, `packages/contracts`, `packages/shared` | **Implemented** — typed config + frozen enums (Phase 1) |
+| `apps/api/server.js` / `server.cjs` | **Prototype only** — not production architecture |
+| `packages/database/prisma/schema.prisma` | **Sketch present** — runtime still raw SQL / memory store in tests |
+| `packages/observability` | **Implemented** — metrics, correlation, redaction, health (Phase 10) |
+| `packages/config`, `packages/contracts`, `packages/shared` | **Implemented** — typed config + frozen enums |
 
 ---
 
 ## Reading order for new agents
 
-1. [PROJECT_STATUS.md](./architecture/PROJECT_STATUS.md)  
-2. [INITIAL_REPOSITORY_AUDIT.md](./audit/INITIAL_REPOSITORY_AUDIT.md)  
-3. [TECHNICAL_RESEARCH.md](./research/TECHNICAL_RESEARCH.md)  
-4. [INTEGRATION_CONTRACTS.md](./architecture/INTEGRATION_CONTRACTS.md)  
-5. [PAYMENT_STATE_MACHINES.md](./architecture/PAYMENT_STATE_MACHINES.md)  
-6. [IMPLEMENTATION_ROADMAP.md](./architecture/IMPLEMENTATION_ROADMAP.md) assigned phase  
+1. [LAUNCH_READINESS_CHECKLIST.md](./LAUNCH_READINESS_CHECKLIST.md)  
+2. [INTEGRATION_CONTRACTS.md](./architecture/INTEGRATION_CONTRACTS.md)  
+3. [PROJECT_STATUS.md](./architecture/PROJECT_STATUS.md)  
+4. [TECHNICAL_RESEARCH.md](./research/TECHNICAL_RESEARCH.md)  
+5. [TANZANIA_MAINNET_GATE.md](./compliance/TANZANIA_MAINNET_GATE.md)  
+6. Assigned runbook under [runbooks/](./runbooks/)  
+

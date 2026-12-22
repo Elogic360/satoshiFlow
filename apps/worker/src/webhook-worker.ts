@@ -1,4 +1,5 @@
 import { QUEUE_NAMES } from '@satoshiflow/contracts';
+import { metrics } from '@satoshiflow/observability';
 import { Worker, type ConnectionOptions, type Job } from 'bullmq';
 import { buildDeliveryHeaders } from './webhook-signing.js';
 
@@ -12,6 +13,8 @@ export interface WebhookDeliveryJobData {
   eventType: string;
   rawBody: string;
   attempt: number;
+  /** Propagated from API / outbox for log correlation. */
+  correlationId?: string;
 }
 
 export interface WebhookDeliveryAudit {
@@ -28,8 +31,8 @@ export async function deliverWebhookJob(
   job: Job<WebhookDeliveryJobData>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ statusCode: number }> {
-  const { url, secret, eventType, rawBody, deliveryId } = job.data;
-  const headers = buildDeliveryHeaders(secret, rawBody, eventType, deliveryId);
+  const { url, secret, eventType, rawBody, deliveryId, correlationId } = job.data;
+  const headers = buildDeliveryHeaders(secret, rawBody, eventType, deliveryId, correlationId);
   const response = await fetchImpl(url, {
     method: 'POST',
     headers,
@@ -55,6 +58,7 @@ export function createWebhookWorker(options: {
     async (job) => {
       try {
         const result = await deliverWebhookJob(job, fetchImpl);
+        metrics.recordWebhookDelivery('succeeded');
         if (options.auditWriter) {
           await options.auditWriter({
             deliveryId: job.data.deliveryId,
@@ -69,6 +73,7 @@ export function createWebhookWorker(options: {
         const attempts = job.attemptsMade + 1;
         const lastError = error instanceof Error ? error.message : String(error);
         const dead = attempts >= maxAttempts;
+        metrics.recordWebhookDelivery(dead ? 'dlq' : 'failed');
         if (options.auditWriter) {
           await options.auditWriter({
             deliveryId: job.data.deliveryId,

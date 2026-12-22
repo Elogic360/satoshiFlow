@@ -1,3 +1,4 @@
+import { metrics } from '@satoshiflow/observability';
 import { createPrefixedId } from '@satoshiflow/shared';
 import type {
   ReconciliationDiscrepancyRecord,
@@ -364,6 +365,9 @@ export class MemoryStore implements AppStore {
     }
     const updated: FeeObligationRecord = { ...existing, ...patch, updatedAt: new Date() };
     this.feeObligations.set(id, updated);
+    if (existing.status !== 'PAID' && updated.status === 'PAID') {
+      metrics.recordFeeObligation('settled');
+    }
     return updated;
   }
 

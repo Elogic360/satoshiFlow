@@ -11,6 +11,7 @@
     { "path": "../../packages/contracts" },
     { "path": "../../packages/config" },
     { "path": "../../packages/database" },
-    { "path": "../../packages/blockchain" }
+    { "path": "../../packages/blockchain" },
+    { "path": "../../packages/observability" }
   ]
 }

@@ -1,4 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  CORRELATION_ID_HEADER,
+  REQUEST_ID_HEADER,
+  generateRequestId,
+} from '@satoshiflow/observability';
 
 /**
  * HMAC-SHA256 webhook signature helpers (INTEGRATION_CONTRACTS.md §4).
@@ -46,11 +51,15 @@ export function buildDeliveryHeaders(
   rawBody: string,
   eventType: string,
   deliveryId: string,
+  correlationId?: string,
 ): Record<string, string> {
+  const requestId = correlationId ?? generateRequestId('wh');
   return {
     'Content-Type': 'application/json',
     'X-SatoshiFlow-Signature': signWebhookPayload(secret, rawBody),
     'X-SatoshiFlow-Event': eventType,
     'X-SatoshiFlow-Delivery-Id': deliveryId,
+    [REQUEST_ID_HEADER]: requestId,
+    [CORRELATION_ID_HEADER]: requestId,
   };
 }

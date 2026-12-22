@@ -35,6 +35,8 @@ describe('webhook worker', () => {
       expect(headers['X-SatoshiFlow-Delivery-Id']).toBe('dlv_1');
       expect(headers['X-SatoshiFlow-Signature']).toMatch(/^t=\d+,v1=/);
       expect(headers['Content-Type']).toBe('application/json');
+      expect(headers['x-request-id']).toBeTruthy();
+      expect(headers['x-correlation-id']).toBeTruthy();
       return new Response('ok', { status: 200 });
     }) as unknown as typeof fetch;
 
@@ -47,6 +49,7 @@ describe('webhook worker', () => {
         eventType: 'payment.paid',
         rawBody: '{"id":"evt_1"}',
         attempt: 1,
+        correlationId: 'req_webhook_test',
       } satisfies WebhookDeliveryJobData,
       attemptsMade: 0,
     } as Job<WebhookDeliveryJobData>;

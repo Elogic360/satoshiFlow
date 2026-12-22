@@ -29,6 +29,12 @@ export const envSchema = z
     PUBLIC_API_BASE_URL: z.string().url().default('http://localhost:3000'),
     CHECKOUT_BASE_URL: z.string().url().default('http://localhost:5173'),
     DASHBOARD_BASE_URL: z.string().url().default('http://localhost:5174'),
+    /**
+     * Comma-separated allowed CORS origins.
+     * Empty → reflect checkout + dashboard base URLs (lab/sandbox).
+     * Production/mainnet must set an explicit allow-list (never `*`).
+     */
+    CORS_ALLOWED_ORIGINS: z.preprocess(emptyToUndefined, z.string().optional()),
 
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
     REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
@@ -109,6 +115,14 @@ export const envSchema = z
       });
     }
 
+    if (isProductionLike && (!env.CORS_ALLOWED_ORIGINS || env.CORS_ALLOWED_ORIGINS.trim() === '*')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CORS_ALLOWED_ORIGINS'],
+        message: 'CORS_ALLOWED_ORIGINS must be an explicit allow-list in production/mainnet (never *)',
+      });
+    }
+
     if (isProductionLike && !env.SESSION_SECRET) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -185,4 +199,22 @@ export function allowPaymentSimulation(env: Env): boolean {
     return false;
   }
   return env.ALLOW_PAYMENT_SIMULATION || env.SATOSHIFLOW_ENV === 'lab';
+}
+
+/**
+ * Resolve CORS allow-list. Never returns `*` for production-like envs.
+ * Sandbox/lab defaults to checkout + dashboard URLs when unset.
+ */
+export function parseCorsAllowedOrigins(env: Env): string[] {
+  const raw = env.CORS_ALLOWED_ORIGINS?.trim();
+  if (raw && raw !== '*') {
+    return raw
+      .split(',')
+      .map((o) => o.trim())
+      .filter((o) => o.length > 0);
+  }
+  if (isProductionLike(env)) {
+    return [];
+  }
+  return [env.CHECKOUT_BASE_URL, env.DASHBOARD_BASE_URL, env.PUBLIC_API_BASE_URL];
 }

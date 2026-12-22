@@ -6,6 +6,7 @@ import {
   type PaymentStatus,
 } from '@satoshiflow/contracts';
 import { transitionPayment } from '@satoshiflow/database';
+import { metrics, type PaymentRailLabel } from '@satoshiflow/observability';
 import type { CreatePaymentRequest, PaymentResponse } from '@satoshiflow/validation';
 import type {
   AppStore,
@@ -86,11 +87,13 @@ export class PaymentRouter {
     idempotencyKey: string,
   ): Promise<PaymentResponse> {
     const rail = this.resolveRailPreference(input.railPreference);
-    return this.payments.create(
+    const payment = await this.payments.create(
       merchantId,
       { ...input, railPreference: rail },
       idempotencyKey,
     );
+    metrics.recordPaymentIntent('created', railToMetricLabel(rail));
+    return payment;
   }
 
   /**
@@ -136,6 +139,10 @@ export class PaymentRouter {
 
     await this.emitCheckoutEvent(patched, notice.toStatus, notice.evidenceId, notice.details);
     await this.enqueueOutboxTransition(patched, payment.status, notice);
+
+    if (notice.toStatus === 'PAID' || notice.toStatus === 'ACCOUNTED') {
+      metrics.recordPaymentIntent('confirmed', notice.winningRail);
+    }
 
     return { payment: patched, supersededRail };
   }
@@ -214,6 +221,7 @@ export class PaymentRouter {
         });
       }
       expired.push(updated.id);
+      metrics.recordPaymentIntent('expired', railToMetricLabel(updated.rail));
     }
 
     return { expired, skipped };
@@ -530,6 +538,12 @@ export function toPublicCheckoutView(
       lightning_fee_r_hash: payment.lightningFeePaymentHash,
     },
   };
+}
+
+function railToMetricLabel(rail: PaymentRail): PaymentRailLabel {
+  if (rail === 'ONCHAIN') return 'ONCHAIN';
+  if (rail === 'LIGHTNING') return 'LIGHTNING';
+  return 'AUTO';
 }
 
 /** Re-export helper used by payments service responses. */
