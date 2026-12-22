@@ -1,6 +1,6 @@
 # SatoshiFlow Documentation Index
 
-**Last updated:** December 22, 2026 (Phase 0)
+**Last updated:** December 22, 2026 (Phase 1 infrastructure)
 
 Legend:
 
@@ -43,6 +43,15 @@ Legend:
 
 ---
 
+## Testing
+
+| Document | Status |
+| --- | --- |
+| [testing/POLAR_SETUP.md](./testing/POLAR_SETUP.md) | **Implemented (doc)** — Polar DX; Docker Engine on Linux; no fake CLI |
+| [testing/REGTEST_GUIDE.md](./testing/REGTEST_GUIDE.md) | **Implemented (doc)** — Polar + headless Compose regtest |
+
+---
+
 ## Other
 
 | Document | Status |
@@ -56,8 +65,12 @@ Legend:
 | Artifact | Status |
 | --- | --- |
 | [../.env.example](../.env.example) | **Implemented** — placeholder env contract |
+| [../docker-compose.yml](../docker-compose.yml) | **Implemented** — Postgres 16.6 + Valkey 8.0.2 |
+| [../docker-compose.regtest.yml](../docker-compose.regtest.yml) | **Implemented** — bitcoind 29.0 + 3× LND v0.19.3-beta |
+| `scripts/regtest/*` | **Implemented** — real RPC helpers (no fake settlement) |
 | `apps/api/server.js` | **Prototype only** — not production architecture |
 | `packages/database/prisma/schema.prisma` | **Sketch present** — runtime still raw SQL |
+| `packages/config`, `packages/contracts`, `packages/shared` | **Implemented** — typed config + frozen enums (Phase 1) |
 
 ---
 

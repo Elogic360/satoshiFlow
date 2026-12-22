@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+node_modules
+dist
+coverage
+.turbo
+*.tsbuildinfo
+apps/api/public
+apps/checkout/dist
+apps/dashboard/dist

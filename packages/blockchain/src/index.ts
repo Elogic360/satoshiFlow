@@ -1,2 +1,2 @@
-export * from './BitcoinProvider';
-export * from './LightningProvider';
+export * from './BitcoinProvider.js';
+export * from './LightningProvider.js';

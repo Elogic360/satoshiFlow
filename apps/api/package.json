@@ -1,20 +1,28 @@
 {
-  "name": "api",
-  "version": "1.0.0",
-  "main": "src/main.ts",
+  "name": "@satoshiflow/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "server.js",
   "scripts": {
-    "start": "ts-node src/main.ts"
+    "start": "node server.js",
+    "start:prototype": "node server.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --dir src --passWithNoTests"
   },
   "dependencies": {
+    "@satoshiflow/config": "workspace:*",
+    "@satoshiflow/contracts": "workspace:*",
+    "@satoshiflow/database": "workspace:*",
+    "@satoshiflow/shared": "workspace:*",
+    "@satoshiflow/validation": "workspace:*",
     "axios": "^1.20.0",
-    "bullmq": "^4.12.0",
-    "express": "^4.18.2",
-    "ioredis": "^5.3.2",
     "pg": "^8.23.0"
   },
   "devDependencies": {
-    "@types/express": "^4.17.17",
-    "ts-node": "^10.9.1",
-    "typescript": "^5.1.6"
+    "@types/node": "^22.19.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
   }
 }

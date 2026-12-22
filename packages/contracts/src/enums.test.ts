@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import {
+  isFeeMode,
+  isPaymentRail,
+  isPaymentStatus,
+  isQueueName,
+  isWebhookEventType,
+  PAYMENT_STATUSES,
+  QUEUE_NAMES,
+  WEBHOOK_EVENT_TYPES,
+} from './enums.js';
+import { canTransitionPayment } from './transitions.js';
+
+describe('@satoshiflow/contracts enums', () => {
+  it('freezes the payment status union from integration contracts', () => {
+    expect(PAYMENT_STATUSES).toContain('PAYMENT_READY');
+    expect(PAYMENT_STATUSES).toContain('ACCOUNTED');
+    expect(isPaymentStatus('PAID')).toBe(true);
+    expect(isPaymentStatus('SETTLED')).toBe(false);
+  });
+
+  it('validates fee modes, rails, queues, and webhook event names', () => {
+    expect(isFeeMode('CUSTOMER_PAYS')).toBe(true);
+    expect(isPaymentRail('AUTO')).toBe(true);
+    expect(QUEUE_NAMES).toEqual(
+      expect.arrayContaining(['sf.onchain.watch', 'sf.webhooks.deliver']),
+    );
+    expect(isQueueName('sf.fees.bill')).toBe(true);
+    expect(WEBHOOK_EVENT_TYPES).toContain('payment.paid');
+    expect(isWebhookEventType('payment.paid')).toBe(true);
+    expect(isWebhookEventType('payment.settled')).toBe(false);
+  });
+
+  it('allows CREATED → QUOTED and rejects frontend-style CREATED → PAID', () => {
+    expect(canTransitionPayment('CREATED', 'QUOTED')).toBe(true);
+    expect(canTransitionPayment('CREATED', 'PAID')).toBe(false);
+    expect(canTransitionPayment('PAID', 'ACCOUNTED')).toBe(true);
+  });
+});

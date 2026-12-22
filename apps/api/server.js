@@ -147,7 +147,9 @@ function notifySse(paymentId, eventData) {
   clients.forEach(res => {
     try {
       res.write(`data: ${JSON.stringify(eventData)}\n\n`);
-    } catch(e) {}
+    } catch {
+      // Client disconnected; ignore write errors.
+    }
   });
 }
 

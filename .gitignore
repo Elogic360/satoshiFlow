@@ -3,6 +3,9 @@ node_modules/
 .factory/
 *.log
 *.pid
+dist/
+dist-ts/
+.regtest-data/
 
 # Local env files — keep the checked-in template
 .env
@@ -26,3 +29,4 @@ tls.cert
 coverage/
 .turbo/
 *.tsbuildinfo
+

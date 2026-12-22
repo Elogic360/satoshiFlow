@@ -1,0 +1,60 @@
+# SatoshiFlow core infrastructure (local development).
+# Pinned images only — never use :latest.
+# Copy .env.example → .env before starting.
+
+name: satoshiflow
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    container_name: satoshiflow-postgres
+    restart: unless-stopped
+    user: '70:70'
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-satoshi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-satoshi}
+      POSTGRES_DB: ${POSTGRES_DB:-satoshiflow}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - satoshiflow_pg_data:/var/lib/postgresql/data
+    networks:
+      - satoshiflow-app
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  valkey:
+    image: valkey/valkey:8.0.2-alpine
+    container_name: satoshiflow-valkey
+    restart: unless-stopped
+    user: '999:999'
+    command: ['valkey-server', '--appendonly', 'yes', '--port', '6379']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - satoshiflow_valkey_data:/data
+    networks:
+      - satoshiflow-app
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+networks:
+  satoshiflow-app:
+    name: satoshiflow-app
+    driver: bridge
+  satoshiflow-internal:
+    name: satoshiflow-internal
+    driver: bridge
+    internal: true
+
+volumes:
+  satoshiflow_pg_data:
+  satoshiflow_valkey_data:

@@ -1,6 +1,6 @@
 # SatoshiFlow — Project Status
 
-**Last updated:** December 22, 2026 (Phase 0)  
+**Last updated:** December 22, 2026 (Phase 1)  
 **Repository:** `Elogic360/satoshiFlow`  
 **Related:** [Implementation Roadmap](./IMPLEMENTATION_ROADMAP.md) · [Initial Audit](../audit/INITIAL_REPOSITORY_AUDIT.md) · [Docs Index](../README.md)
 
@@ -10,8 +10,9 @@
 
 | Phase | Name | Status |
 | --- | --- | --- |
-| **0** | Discovery, Repository Audit, Security Cleanup, Architecture & Integration Contracts | **In progress (this PR)** |
-| 1–10 | See roadmap | **Not started** |
+| **0** | Discovery, Repository Audit, Security Cleanup, Architecture & Integration Contracts | **Complete** (branch `cursor/phase-0-discovery-audit-c8fc`) |
+| **1** | Workspace skeleton, Compose, headless regtest, Polar docs, CI | **In progress** |
+| 2–10 | See roadmap | **Not started** |
 
 ---
 
@@ -19,18 +20,21 @@
 
 | Capability | Status | Notes |
 | --- | --- | --- |
-| Monorepo + prototype API | **Prototype** | `apps/api/server.js` — not Fastify/Zod |
+| Strict TS monorepo + CI | **Phase 1** | pnpm workspace, eslint, vitest, `.github/workflows/ci.yml` |
+| Config / contracts packages | **Phase 1** | `@satoshiflow/config`, `contracts`, `shared` tested |
+| Docker Compose (Postgres/Valkey) | **Phase 1** | Pinned images + healthchecks |
+| Headless CI regtest topology | **Phase 1** | `docker-compose.regtest.yml` + `scripts/regtest/*` |
+| Monorepo + prototype API | **Prototype** | `apps/api/server.js` — not Fastify/Zod yet |
 | PostgreSQL schema sketch | **Present** | Prisma + SQL; runtime uses raw `pg` |
 | Non-custodial on-chain (watch-only + dual output) | **Not built** | Uses `getnewaddress` / single BIP21 |
 | Lightning merchant-node + fee strategy | **Not built** | Single invoice to configured node |
-| Settlement watchers / workers | **Not built** | BullMQ declared, unused |
+| Settlement watchers / workers | **Scaffold only** | `apps/worker` package; BullMQ processors later |
 | Real FX quotes | **Not built** | Hardcoded/fallback rate |
 | Double-entry on verified settle | **Incorrect** | Ledger at create-time |
 | Auth / API keys enforced | **Not built** | Keys created, not checked |
 | Webhook delivery | **Not built** | Sign helper only |
 | OpenAPI / OpenTelemetry | **Not built** | |
-| Headless CI regtest | **Not built** | Polar desktop scripts only |
-| Satoshi Store | **Not built** | |
+| Satoshi Store | **Scaffold only** | `apps/satoshi-store` public-API boundary |
 | Tanzania commercial compliance | **Blocked** | See regulatory assessment — legal counsel gate |
 
 ---
