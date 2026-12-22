@@ -1,20 +1,22 @@
-import { customerPaysTotalSats } from '@satoshiflow/shared';
+export {
+  DEFAULT_DUST_RELAY_FEE_SAT_PER_VB,
+  DUST_THRESHOLDS_SATS,
+  dustThresholdSats,
+  isAboveDust,
+  isFeeOutputAllowed,
+  OUTPUT_SCRIPT_TYPES,
+  type OutputScriptType,
+} from './dust.js';
 
-export interface QuoteDraft {
-  merchantSats: bigint;
-  feeSats: bigint;
-  customerTotalSats: bigint;
-  feeBps: number;
-}
-
-export function buildCustomerPaysQuote(merchantSats: bigint, feeBps: number): QuoteDraft {
-  const result = customerPaysTotalSats(merchantSats, feeBps);
-  return {
-    merchantSats: result.merchantSats,
-    feeSats: result.feeSats,
-    customerTotalSats: result.customerTotalSats,
-    feeBps,
-  };
-}
-
-export { customerPaysTotalSats };
+export {
+  DEFAULT_FEE_BPS,
+  calculateCustomerPaysFee,
+  calculateFee,
+  calculateMerchantPaysFee,
+  planOnChainFeeSplit,
+  type FeeCalculation,
+  type FeeSplitMode,
+  type OnChainFeePlan,
+  type OnChainFeePlanKind,
+  type PlanOnChainFeeOptions,
+} from './fees.js';

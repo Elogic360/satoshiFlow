@@ -8,7 +8,7 @@
   "include": ["src/**/*.ts"],
   "exclude": ["src/**/*.test.ts", "dist", "node_modules"],
   "references": [
-    { "path": "../shared" },
+    { "path": "../contracts" },
     { "path": "../types" },
     { "path": "../validation" }
   ]
