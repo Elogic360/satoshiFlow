@@ -45,7 +45,8 @@ Agents implementing Phases 1–10 MUST treat this file as the shared interface. 
 
 Base path: `/v1`  
 Auth: `Authorization: Bearer sf_test_…` / `sf_live_…` (hashed at rest)  
-Idempotency: `Idempotency-Key` on creates where noted.
+Idempotency: `Idempotency-Key` on creates where noted.  
+**Required Phase 1 behavior (not implemented in the prototype):** reserve the key atomically before provider side effects; concurrent callers with the same key must receive the same creation result; a retry must return or reconstruct the full create payload (`payment_methods`, `fee_details`, `checkout_url`), not only the `Payment` row.
 
 ### 3.1 Endpoints (target; prototype partially overlaps)
 

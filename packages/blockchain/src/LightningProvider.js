@@ -38,24 +38,30 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LightningProvider = void 0;
 var axios_1 = require("axios");
+var fs = require("fs");
 var https = require("https");
 var LightningProvider = /** @class */ (function () {
     function LightningProvider(config) {
         this.url = config.url;
         this.macaroon = config.macaroonHex;
-        this.httpsAgent = new https.Agent({
-            rejectUnauthorized: false,
-        });
+        this.timeoutMs = config.timeoutMs || 8000;
+        var rejectUnauthorized = config.tlsRejectUnauthorized !== false;
+        var agentOptions = { rejectUnauthorized: rejectUnauthorized };
+        if (config.tlsCertPath && fs.existsSync(config.tlsCertPath)) {
+            agentOptions.ca = fs.readFileSync(config.tlsCertPath);
+        }
+        this.httpsAgent = new https.Agent(agentOptions);
     }
     LightningProvider.prototype.restCall = function (method, endpoint, data) {
         return __awaiter(this, void 0, void 0, function () {
             var response;
             return __generator(this, function (_a) {
                 switch (_a.label) {
-                    case 0: return [4 /*yield*/, (0, axios_1.default)({
+                    case 0:                     return [4 /*yield*/, (0, axios_1.default)({
                             method: method,
                             url: "".concat(this.url).concat(endpoint),
                             data: data,
+                            timeout: this.timeoutMs,
                             headers: {
                                 'Grpc-Metadata-macaroon': this.macaroon,
                             },

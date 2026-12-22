@@ -1,22 +1,33 @@
 import axios from 'axios';
+import * as fs from 'fs';
 import * as https from 'https';
 
 export interface LightningProviderConfig {
   url: string;
   macaroonHex: string;
+  /** Defaults to true. Set false only for isolated local Polar/regtest. */
+  tlsRejectUnauthorized?: boolean;
+  /** Optional CA/self-signed LND tls.cert path. */
+  tlsCertPath?: string;
+  timeoutMs?: number;
 }
 
 export class LightningProvider {
   private url: string;
   private macaroon: string;
   private httpsAgent: https.Agent;
+  private timeoutMs: number;
 
   constructor(config: LightningProviderConfig) {
     this.url = config.url;
     this.macaroon = config.macaroonHex;
-    this.httpsAgent = new https.Agent({
-      rejectUnauthorized: false,
-    });
+    this.timeoutMs = config.timeoutMs ?? 8000;
+    const rejectUnauthorized = config.tlsRejectUnauthorized !== false;
+    const agentOptions: https.AgentOptions = { rejectUnauthorized };
+    if (config.tlsCertPath && fs.existsSync(config.tlsCertPath)) {
+      agentOptions.ca = fs.readFileSync(config.tlsCertPath);
+    }
+    this.httpsAgent = new https.Agent(agentOptions);
   }
 
   private async restCall(method: 'GET' | 'POST', endpoint: string, data?: any) {
@@ -24,6 +35,7 @@ export class LightningProvider {
       method,
       url: `${this.url}${endpoint}`,
       data,
+      timeout: this.timeoutMs,
       headers: {
         'Grpc-Metadata-macaroon': this.macaroon,
       },
@@ -45,8 +57,6 @@ export class LightningProvider {
   }
 
   async getInvoice(rHashStr: string): Promise<any> {
-    const rHashStrHex = Buffer.from(rHashStr, 'hex').toString('hex'); // ensure it's hex, though wait, LND expects hex URL param
-    // Let's assume rHashStr is hex
     return this.restCall('GET', `/v1/invoice/${rHashStr}`);
   }
 

@@ -165,10 +165,11 @@ Notify every collaborator to **re-clone** (do not rebase onto rewritten history 
 
 ## 6. Open Security Follow-Ups (post–Phase 0)
 
-- [ ] Rewrite Git history or complete credential rotation attestation.
-- [ ] Delete `/v1/payments/:id/confirm` from all non-lab builds.
+- [ ] Rewrite Git history or complete credential rotation attestation. **Maintainer-only** — requires rotating live Polar/LND/Postgres/RPC credentials and a coordinated force-push; this PR cannot complete that without those actions.
+- [x] Hide `/v1/payments/:id/confirm` and `/v1/webhooks/sign` unless `SATOSHIFLOW_ENABLE_LAB_ENDPOINTS=true` and `NODE_ENV !== production`.
 - [ ] Implement API key middleware + org scoping.
-- [ ] Replace SHA-256 password hashing with argon2id.
-- [ ] Enforce TLS cert pinning / `LND_TLS_CERT_PATH` verification in providers.
+- [ ] Replace SHA-256 password hashing with argon2id (Phase 1 auth).
+- [x] `LightningProvider` verifies TLS by default and honors `LND_TLS_CERT_PATH` / `LND_TLS_REJECT_UNAUTHORIZED`.
+- [ ] Reject non-loopback plaintext Bitcoin/LND/Postgres URLs in production config (Phase 1 config loader).
 - [ ] Add secret scanning CI (e.g. gitleaks) on PRs.
 - [ ] Threat-model review when Satoshi Store and webhooks go live.
