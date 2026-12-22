@@ -25,6 +25,15 @@ export default defineConfig({
           passWithNoTests: true,
         },
       },
+      {
+        test: {
+          name: 'regtest',
+          include: ['tests/regtest/**/*.regtest.test.ts'],
+          environment: 'node',
+          passWithNoTests: true,
+          testTimeout: 120_000,
+        },
+      },
     ],
   },
 });

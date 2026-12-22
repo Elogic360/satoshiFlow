@@ -33,17 +33,22 @@ import {
   type ExchangeRateProvider,
 } from './services/exchange-rate.js';
 import { PaymentService } from './services/payments.js';
+import { BitcoinRailService } from './services/bitcoin-rail.js';
 import { WebhookService, type WebhookDeliveryJob } from './services/webhooks.js';
 import { MemoryStore } from './store/memory-store.js';
 import type { AppStore } from './store/types.js';
 import type { Queue } from 'bullmq';
 import { buildOpenApiDocument } from './openapi.js';
+import { BitcoinRpcClient } from '@satoshiflow/blockchain';
+import { z } from 'zod';
 
 export interface BuildAppOptions {
   store?: AppStore;
   config?: AppConfig;
   exchangeRateProvider?: ExchangeRateProvider;
   webhookQueue?: Queue<WebhookDeliveryJob> | null;
+  onchainWatchQueue?: Queue | null;
+  bitcoinRpc?: BitcoinRpcClient | null;
   logger?: boolean | object;
 }
 
@@ -52,6 +57,7 @@ export interface AppServices {
   auth: AuthService;
   apiKeys: ApiKeyService;
   payments: PaymentService;
+  bitcoinRail: BitcoinRailService;
   webhooks: WebhookService;
   rates: ExchangeRateService;
   config: AppConfig;
@@ -102,11 +108,36 @@ export async function buildApp(
     new MemoryRateCache(),
     config.env.EXCHANGE_RATE_STALE_TTL_SECONDS,
   );
-  const payments = new PaymentService(store, rates, {
-    feeBps: config.env.SATOSHIFLOW_FEE_BPS,
+  const bitcoinRpc =
+    options.bitcoinRpc !== undefined
+      ? options.bitcoinRpc
+      : config.env.BITCOIN_RPC_PASSWORD !== 'CHANGE_ME'
+        ? new BitcoinRpcClient({
+            url: config.env.BITCOIN_RPC_URL,
+            user: config.env.BITCOIN_RPC_USER,
+            password: config.env.BITCOIN_RPC_PASSWORD,
+            wallet: config.env.BITCOIN_WATCH_WALLET_NAME,
+          })
+        : null;
+
+  const bitcoinRail = new BitcoinRailService(store, {
+    rpc: bitcoinRpc,
+    feeDescriptor: config.env.SATOSHIFLOW_ONCHAIN_FEE_DESCRIPTOR ?? null,
+    requiredConfirmations: config.env.BITCOIN_REQUIRED_CONFIRMATIONS,
     minOnchainFeeSats: BigInt(config.env.SATOSHIFLOW_MIN_ONCHAIN_FEE_SATS),
-    checkoutBaseUrl: config.env.CHECKOUT_BASE_URL,
+    watchQueue: options.onchainWatchQueue ?? null,
   });
+
+  const payments = new PaymentService(
+    store,
+    rates,
+    {
+      feeBps: config.env.SATOSHIFLOW_FEE_BPS,
+      minOnchainFeeSats: BigInt(config.env.SATOSHIFLOW_MIN_ONCHAIN_FEE_SATS),
+      checkoutBaseUrl: config.env.CHECKOUT_BASE_URL,
+    },
+    bitcoinRail,
+  );
   const webhooks = new WebhookService(store, options.webhookQueue ?? null);
 
   const app = Fastify({
@@ -390,6 +421,56 @@ export async function buildApp(
     return payments.cancel(request.auth!.merchantId, id);
   });
 
+  app.get('/v1/payments/:id/bitcoin/pay-to-many', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    const result = await bitcoinRail.getPayToMany(request.auth!.merchantId, id);
+    return {
+      payment_id: result.payment_id,
+      plan_kind: result.plan.kind,
+      merchant_address: result.plan.merchantAddress,
+      merchant_sats: result.plan.merchantAmountSats.toString(),
+      fee_address: result.plan.feeAddress,
+      fee_sats: result.plan.feeAmountSats.toString(),
+      bip21_splits_outputs: false,
+      uses_bip70: false,
+      electrum_pay_to_many: result.export.electrumPayToMany,
+      sparrow_csv: result.export.sparrowCsv,
+      bitcoin_core_outputs: result.export.bitcoinCoreOutputs,
+      instructions: result.export.instructions,
+    };
+  });
+
+  app.post('/v1/payments/:id/bitcoin/verify-psbt', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    const body = z
+      .object({
+        psbt: z.string().min(1),
+        rawTxHex: z.string().min(1).optional(),
+      })
+      .parse(request.body);
+    const result = await bitcoinRail.verifyAndBroadcastPsbt(
+      request.auth!.merchantId,
+      id,
+      body.psbt,
+      body.rawTxHex,
+    );
+    return {
+      payment_id: result.payment_id,
+      ok: result.ok,
+      status: result.status,
+      message: result.message,
+      txid: result.txid ?? null,
+      merchant_vout: result.merchantVout,
+      fee_vout: result.feeVout,
+      merchant_sats: result.merchantSats.toString(),
+      fee_sats: result.feeSats.toString(),
+    };
+  });
+
   // Explicitly reject simulation confirm outside lab
   app.post('/v1/payments/:id/confirm', async () => {
     throw new SimulationDisabledError();
@@ -467,7 +548,16 @@ export async function buildApp(
     return reply.status(204).send();
   });
 
-  const services: AppServices = { store, auth, apiKeys, payments, webhooks, rates, config };
+  const services: AppServices = {
+    store,
+    auth,
+    apiKeys,
+    payments,
+    bitcoinRail,
+    webhooks,
+    rates,
+    config,
+  };
   Object.defineProperty(app, 'services', { value: services, enumerable: true });
   return app as unknown as FastifyInstance & { services: AppServices };
 }

@@ -77,6 +77,25 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           },
         },
       },
+      '/v1/payments/{id}/bitcoin/pay-to-many': {
+        get: {
+          summary:
+            'Export Electrum/Sparrow Pay-to-Many + Bitcoin Core outputs (never claims BIP21 splits; no BIP70)',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Pay-to-Many export' } },
+        },
+      },
+      '/v1/payments/{id}/bitcoin/verify-psbt': {
+        post: {
+          summary:
+            'Verify customer-signed BIP174 PSBT outputs (merchant + fee) then broadcast via bitcoind',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': { description: 'Verification result (+ txid when broadcast)' },
+            '400': { description: 'PSBT outputs do not match plan' },
+          },
+        },
+      },
       '/v1/payments/{id}/confirm': {
         post: {
           summary: 'Simulation confirm — DISABLED outside lab',

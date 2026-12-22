@@ -12,6 +12,7 @@
     "test": "vitest run --dir src"
   },
   "dependencies": {
+    "@satoshiflow/blockchain": "workspace:*",
     "@satoshiflow/config": "workspace:*",
     "@satoshiflow/contracts": "workspace:*",
     "@satoshiflow/database": "workspace:*",

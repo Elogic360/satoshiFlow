@@ -17,6 +17,7 @@
     { "path": "../../packages/shared" },
     { "path": "../../packages/validation" },
     { "path": "../../packages/database" },
-    { "path": "../../packages/money" }
+    { "path": "../../packages/money" },
+    { "path": "../../packages/blockchain" }
   ]
 }

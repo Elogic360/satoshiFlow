@@ -12,6 +12,7 @@ import {
   parseFiatAmountToMinor,
   type ExchangeRateService,
 } from './exchange-rate.js';
+import type { BitcoinRailService } from './bitcoin-rail.js';
 
 export interface PaymentServiceOptions {
   feeBps: number;
@@ -24,6 +25,7 @@ export class PaymentService {
     private readonly store: AppStore,
     private readonly rates: ExchangeRateService,
     private readonly options: PaymentServiceOptions,
+    private readonly bitcoinRail: BitcoinRailService | null = null,
   ) {}
 
   async create(merchantId: string, input: CreatePaymentRequest, idempotencyKey: string): Promise<PaymentResponse> {
@@ -91,28 +93,11 @@ export class PaymentService {
       feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
     }
 
-    const derivationIndex = wallet?.derivationIndex ?? 0;
-    const merchantAddress = wallet?.onchainDescriptor
-      ? `bcrt1q${paymentId.slice(-20)}${String(derivationIndex).padStart(4, '0')}`
-      : null;
-    if (wallet) {
-      await this.store.upsertWalletConfig(merchantId, {
-        derivationIndex: derivationIndex + 1,
-      });
-    }
-
-    const feeAddress =
-      plan.kind === 'DUAL_OUTPUT' ? `bcrt1qfee${paymentId.slice(-24)}` : null;
-    const onchainUri =
-      merchantAddress !== null
-        ? `bitcoin:${merchantAddress}?amount=${formatSatsAsBtc(plan.merchantSats)}`
-        : null;
-
     const now = new Date();
     const expiresAt = quoteExpiresAt ?? new Date(now.getTime() + 30 * 60 * 1000);
     const checkoutUrl = `${this.options.checkoutBaseUrl.replace(/\/$/, '')}/pay/${paymentId}`;
 
-    const record = await this.store.createPayment({
+    let record = await this.store.createPayment({
       id: paymentId,
       merchantId,
       status: 'PAYMENT_READY',
@@ -143,12 +128,36 @@ export class PaymentService {
       feeBelowDust: plan.feeBelowDust,
       dustThresholdSats: plan.dustThresholdSats,
       feeObligationId,
-      merchantAddress,
-      feeAddress,
-      onchainUri,
+      merchantAddress: null,
+      feeAddress: null,
+      onchainUri: null,
       lightningMerchantInvoice: null,
       lightningFeeInvoice: null,
     });
+
+    if (
+      this.bitcoinRail &&
+      (input.railPreference === 'ONCHAIN' || input.railPreference === 'AUTO')
+    ) {
+      const provisioned = await this.bitcoinRail.provisionOnchainInstructions({
+        payment: record,
+        walletSupportsMultiOutput: input.walletSupportsMultiOutput,
+      });
+      record = provisioned.payment;
+    } else if (wallet?.onchainDescriptor) {
+      // Fallback without rail service: still bump index for uniqueness
+      const derivationIndex = await this.store.allocateDerivationIndex(merchantId);
+      const merchantAddress = `bcrt1q${paymentId.slice(-20)}${String(derivationIndex).padStart(4, '0')}`;
+      const feeAddress =
+        plan.kind === 'DUAL_OUTPUT' ? `bcrt1qfee${paymentId.slice(-24)}` : null;
+      const onchainUri = `bitcoin:${merchantAddress}?amount=${formatSatsAsBtc(plan.merchantSats)}`;
+      record =
+        (await this.store.patchPayment(merchantId, paymentId, {
+          merchantAddress,
+          feeAddress,
+          onchainUri,
+        })) ?? record;
+    }
 
     return toPaymentResponse(record);
   }

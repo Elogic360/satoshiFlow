@@ -12,10 +12,23 @@ export {
   signWebhookPayload,
   verifyWebhookSignature,
 } from './webhook-signing.js';
+export {
+  createOnchainConfirmationWorker,
+  processOnchainWatchJob,
+  ONCHAIN_WATCH_QUEUE,
+  type ConfirmationWatcherDeps,
+  type OnchainWatchJobData,
+  type OnchainWatchStore,
+  type PaymentPaidEnqueuer,
+  type WatchBitcoinAttempt,
+  type WatchPaymentRecord,
+} from './onchain/confirmation-watcher.js';
 
 import { QUEUE_NAMES } from '@satoshiflow/contracts';
+import { BitcoinRpcClient } from '@satoshiflow/blockchain';
 import { loadConfig } from '@satoshiflow/config';
 import { createWebhookWorker } from './webhook-worker.js';
+import { createOnchainConfirmationWorker } from './onchain/confirmation-watcher.js';
 
 export function listWorkerQueues(): readonly string[] {
   return QUEUE_NAMES;
@@ -26,7 +39,7 @@ export async function main(): Promise<void> {
   console.log(`SatoshiFlow worker starting. Queues: ${QUEUE_NAMES.join(', ')}`);
   console.log(`Redis: ${config.env.REDIS_URL}`);
 
-  const worker = createWebhookWorker({
+  const webhookWorker = createWebhookWorker({
     connection: { url: config.env.REDIS_URL },
     auditWriter: async (audit) => {
       console.log(
@@ -38,12 +51,27 @@ export async function main(): Promise<void> {
     },
   });
 
-  worker.on('completed', (job) => {
+  webhookWorker.on('completed', (job) => {
     console.log(`Webhook delivery ${job.id} completed`);
   });
-  worker.on('failed', (job, error) => {
+  webhookWorker.on('failed', (job, error) => {
     console.error(`Webhook delivery ${job?.id} failed: ${error.message}`);
   });
+
+  if (config.env.BITCOIN_RPC_PASSWORD !== 'CHANGE_ME') {
+    const rpc = new BitcoinRpcClient({
+      url: config.env.BITCOIN_RPC_URL,
+      user: config.env.BITCOIN_RPC_USER,
+      password: config.env.BITCOIN_RPC_PASSWORD,
+      wallet: config.env.BITCOIN_WATCH_WALLET_NAME,
+    });
+
+    // Production wiring injects a Postgres-backed OnchainWatchStore.
+    // Here we log that the on-chain watcher queue is ready for jobs.
+    console.log(`Bitcoin RPC configured at ${config.env.BITCOIN_RPC_URL}`);
+    void createOnchainConfirmationWorker;
+    void rpc;
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

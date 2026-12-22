@@ -3,6 +3,7 @@ import type { MerchantUserRole } from '@satoshiflow/validation';
 import type {
   ApiKeyRecord,
   AppStore,
+  BitcoinAttemptRecord,
   FeeObligationRecord,
   IdempotencyRecord,
   LedgerJournalRecord,
@@ -24,6 +25,7 @@ export class MemoryStore implements AppStore {
   readonly wallets = new Map<string, WalletConfigRecord>();
   readonly payments = new Map<string, PaymentIntentRecord>();
   readonly feeObligations = new Map<string, FeeObligationRecord>();
+  readonly bitcoinAttempts = new Map<string, BitcoinAttemptRecord>();
   readonly webhooks = new Map<string, WebhookEndpointRecord>();
   readonly deliveries = new Map<string, WebhookDeliveryRecord>();
   readonly idempotency = new Map<string, IdempotencyRecord>();
@@ -196,6 +198,21 @@ export class MemoryStore implements AppStore {
     return this.wallets.get(merchantId) ?? null;
   }
 
+  async allocateDerivationIndex(merchantId: string): Promise<number> {
+    const wallet = this.wallets.get(merchantId);
+    if (!wallet) {
+      await this.upsertWalletConfig(merchantId, { derivationIndex: 1 });
+      return 0;
+    }
+    const index = wallet.derivationIndex;
+    this.wallets.set(merchantId, {
+      ...wallet,
+      derivationIndex: index + 1,
+      updatedAt: new Date(),
+    });
+    return index;
+  }
+
   async createPayment(
     record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt'>,
   ): Promise<PaymentIntentRecord> {
@@ -211,6 +228,10 @@ export class MemoryStore implements AppStore {
       return null;
     }
     return payment;
+  }
+
+  async getPaymentById(paymentId: string): Promise<PaymentIntentRecord | null> {
+    return this.payments.get(paymentId) ?? null;
   }
 
   async getPaymentByIdempotency(
@@ -262,6 +283,26 @@ export class MemoryStore implements AppStore {
     return updated;
   }
 
+  async patchPayment(
+    merchantId: string,
+    paymentId: string,
+    patch: Partial<
+      Omit<PaymentIntentRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt' | 'idempotencyKey'>
+    >,
+  ): Promise<PaymentIntentRecord | null> {
+    const payment = await this.getPayment(merchantId, paymentId);
+    if (!payment) {
+      return null;
+    }
+    const updated: PaymentIntentRecord = {
+      ...payment,
+      ...patch,
+      updatedAt: new Date(),
+    };
+    this.payments.set(paymentId, updated);
+    return updated;
+  }
+
   async createFeeObligation(
     record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>,
   ): Promise<FeeObligationRecord> {
@@ -269,6 +310,38 @@ export class MemoryStore implements AppStore {
     const created: FeeObligationRecord = { ...record, createdAt: now, updatedAt: now };
     this.feeObligations.set(created.id, created);
     return created;
+  }
+
+  async createBitcoinAttempt(
+    record: Omit<BitcoinAttemptRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<BitcoinAttemptRecord> {
+    const now = new Date();
+    const created: BitcoinAttemptRecord = { ...record, createdAt: now, updatedAt: now };
+    this.bitcoinAttempts.set(created.paymentIntentId, created);
+    return created;
+  }
+
+  async getBitcoinAttempt(paymentIntentId: string): Promise<BitcoinAttemptRecord | null> {
+    return this.bitcoinAttempts.get(paymentIntentId) ?? null;
+  }
+
+  async updateBitcoinAttempt(
+    paymentIntentId: string,
+    patch: Partial<Omit<BitcoinAttemptRecord, 'id' | 'paymentIntentId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<BitcoinAttemptRecord | null> {
+    const existing = this.bitcoinAttempts.get(paymentIntentId);
+    if (!existing) {
+      return null;
+    }
+    const updated: BitcoinAttemptRecord = { ...existing, ...patch, updatedAt: new Date() };
+    this.bitcoinAttempts.set(paymentIntentId, updated);
+    return updated;
+  }
+
+  async listWatchableBitcoinAttempts(): Promise<BitcoinAttemptRecord[]> {
+    return [...this.bitcoinAttempts.values()].filter(
+      (a) => a.txid !== null && a.status !== 'CONFIRMED_N' && a.status !== 'RBF_CONFLICT',
+    );
   }
 
   async createWebhookEndpoint(

@@ -1,6 +1,7 @@
 # Headless CI / local regtest topology aligned with Polar v4.0.0 node versions.
 # Images: btcpayserver/bitcoin:29.0 + lightninglabs/lnd:v0.19.3-beta (×3)
-# RPC/REST are reachable on the compose network only (no 0.0.0.0 host binds).
+# bitcoind RPC is published on 127.0.0.1 only for REGTEST_ENABLED proof tests.
+# LND REST/gRPC remain compose-network-only (no public binds).
 # Use: docker compose -f docker-compose.regtest.yml up -d
 # Then: bash scripts/regtest/bootstrap.sh
 
@@ -40,6 +41,8 @@ services:
         acceptnonstdtxn=1
     volumes:
       - ${REGTEST_DATA_DIR:-./.regtest-data}/bitcoind:/data
+    ports:
+      - '127.0.0.1:${BITCOIN_RPC_HOST_PORT:-18443}:18443'
     networks:
       satoshiflow-regtest:
         aliases:
@@ -176,4 +179,3 @@ networks:
   satoshiflow-regtest:
     name: satoshiflow-regtest
     driver: bridge
-    internal: true

@@ -110,6 +110,35 @@ export interface FeeObligationRecord {
   updatedAt: Date;
 }
 
+export interface BitcoinAttemptRecord {
+  id: string;
+  paymentIntentId: string;
+  merchantAddress: string;
+  merchantDerivationIndex: number;
+  merchantScriptType: 'P2PKH' | 'P2WPKH' | 'P2WSH' | 'P2TR';
+  feeAddress: string | null;
+  feeScriptType: 'P2PKH' | 'P2WPKH' | 'P2WSH' | 'P2TR' | null;
+  feeDerivationIndex: number | null;
+  usesMultiOutput: boolean;
+  feeBelowDust: boolean;
+  dustThresholdSats: bigint | null;
+  expectedMerchantSats: bigint;
+  expectedFeeSats: bigint;
+  txid: string | null;
+  merchantVout: number | null;
+  feeVout: number | null;
+  merchantReceivedSats: bigint | null;
+  feeReceivedSats: bigint | null;
+  confirmations: number;
+  requiredConfirmations: number;
+  rbfFlag: boolean;
+  blockHash: string | null;
+  status: string;
+  psbtPlanJson: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface WebhookEndpointRecord {
   id: string;
   merchantId: string;
@@ -197,9 +226,12 @@ export interface AppStore {
     patch: Partial<Omit<WalletConfigRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
   ): Promise<WalletConfigRecord>;
   getWalletConfig(merchantId: string): Promise<WalletConfigRecord | null>;
+  /** Atomically allocate and return the next derivation index for a merchant. */
+  allocateDerivationIndex(merchantId: string): Promise<number>;
 
   createPayment(record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt'>): Promise<PaymentIntentRecord>;
   getPayment(merchantId: string, paymentId: string): Promise<PaymentIntentRecord | null>;
+  getPaymentById(paymentId: string): Promise<PaymentIntentRecord | null>;
   getPaymentByIdempotency(
     merchantId: string,
     idempotencyKey: string,
@@ -213,8 +245,25 @@ export interface AppStore {
     paymentId: string,
     status: PaymentStatus,
   ): Promise<PaymentIntentRecord | null>;
+  patchPayment(
+    merchantId: string,
+    paymentId: string,
+    patch: Partial<
+      Omit<PaymentIntentRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt' | 'idempotencyKey'>
+    >,
+  ): Promise<PaymentIntentRecord | null>;
 
   createFeeObligation(record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>): Promise<FeeObligationRecord>;
+
+  createBitcoinAttempt(
+    record: Omit<BitcoinAttemptRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<BitcoinAttemptRecord>;
+  getBitcoinAttempt(paymentIntentId: string): Promise<BitcoinAttemptRecord | null>;
+  updateBitcoinAttempt(
+    paymentIntentId: string,
+    patch: Partial<Omit<BitcoinAttemptRecord, 'id' | 'paymentIntentId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<BitcoinAttemptRecord | null>;
+  listWatchableBitcoinAttempts(): Promise<BitcoinAttemptRecord[]>;
 
   createWebhookEndpoint(
     record: Omit<WebhookEndpointRecord, 'id' | 'createdAt' | 'updatedAt'> & { id?: string },

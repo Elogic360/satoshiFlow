@@ -18,6 +18,8 @@
     "test": "vitest run --dir src"
   },
   "dependencies": {
+    "@satoshiflow/contracts": "workspace:*",
+    "@satoshiflow/money": "workspace:*",
     "@satoshiflow/types": "workspace:*",
     "axios": "^1.20.0"
   },
