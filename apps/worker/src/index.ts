@@ -33,6 +33,23 @@ export {
   type LightningWatchPaymentRecord,
   type LightningWatchStore,
 } from './lightning/settlement-watcher.js';
+export {
+  createOutboxRelayWorker,
+  processOutboxRelayJob,
+  OUTBOX_RELAY_QUEUE,
+  WEBHOOK_DELIVER_QUEUE,
+  type OutboxRelayDeps,
+  type OutboxRelayJobData,
+  type OutboxRelayStore,
+} from './outbox/relay-worker.js';
+export {
+  createExpirePaymentsWorker,
+  processExpirePaymentsJob,
+  PAYMENTS_EXPIRE_QUEUE,
+  type ExpirePaymentsDeps,
+  type ExpirePaymentsJobData,
+  type ExpirePaymentsStore,
+} from './payments/expire-worker.js';
 
 import { QUEUE_NAMES } from '@satoshiflow/contracts';
 import { BitcoinRpcClient } from '@satoshiflow/blockchain';
@@ -40,6 +57,8 @@ import { loadConfig } from '@satoshiflow/config';
 import { createWebhookWorker } from './webhook-worker.js';
 import { createOnchainConfirmationWorker } from './onchain/confirmation-watcher.js';
 import { createLightningSettlementWorker } from './lightning/settlement-watcher.js';
+import { createOutboxRelayWorker } from './outbox/relay-worker.js';
+import { createExpirePaymentsWorker } from './payments/expire-worker.js';
 
 export function listWorkerQueues(): readonly string[] {
   return QUEUE_NAMES;
@@ -92,6 +111,11 @@ export async function main(): Promise<void> {
     );
     void createLightningSettlementWorker;
   }
+
+  console.log(`Outbox relay queue ${QUEUE_NAMES[5]} ready`);
+  void createOutboxRelayWorker;
+  console.log(`Payments expire queue ${QUEUE_NAMES[4]} ready`);
+  void createExpirePaymentsWorker;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

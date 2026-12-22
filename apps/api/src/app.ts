@@ -40,6 +40,11 @@ import {
   LightningRailService,
 } from './services/lightning-rail.js';
 import { WebhookService, type WebhookDeliveryJob } from './services/webhooks.js';
+import { PaymentRouter } from './services/payment-router.js';
+import { CheckoutEventBus } from './services/event-bus.js';
+import { OutboxWriter } from './services/outbox-writer.js';
+import { ReconciliationEngine } from './services/reconciliation-engine.js';
+import { registerCheckoutRoutes } from './routes/checkout-events.js';
 import { MemoryStore } from './store/memory-store.js';
 import type { AppStore } from './store/types.js';
 import type { Queue } from 'bullmq';
@@ -64,6 +69,7 @@ export interface BuildAppOptions {
   lightningFeeNode?: LightningNodeClient | null;
   /** Injected merchant Lightning node override (tests / lab). */
   lightningMerchantNode?: LightningNodeClient | null;
+  eventBus?: CheckoutEventBus | null;
   logger?: boolean | object;
 }
 
@@ -72,9 +78,13 @@ export interface AppServices {
   auth: AuthService;
   apiKeys: ApiKeyService;
   payments: PaymentService;
+  paymentRouter: PaymentRouter;
   bitcoinRail: BitcoinRailService;
   lightningRail: LightningRailService;
   webhooks: WebhookService;
+  outboxWriter: OutboxWriter;
+  eventBus: CheckoutEventBus;
+  reconciliation: ReconciliationEngine;
   rates: ExchangeRateService;
   config: AppConfig;
 }
@@ -167,6 +177,22 @@ export async function buildApp(
     lightningRail,
   );
   const webhooks = new WebhookService(store, options.webhookQueue ?? null);
+  const outboxWriter = new OutboxWriter(store, options.webhookQueue ?? null);
+  const eventBus = options.eventBus ?? new CheckoutEventBus();
+  await eventBus.connect();
+  const paymentRouter = new PaymentRouter(store, payments, eventBus, outboxWriter);
+  const reconciliation = new ReconciliationEngine({
+    store,
+    bitcoinRpc,
+    feeLightningNode: feeNode,
+    resolveMerchantLightningNode: async (payment) => {
+      if (options.lightningMerchantNode) {
+        return options.lightningMerchantNode;
+      }
+      void payment;
+      return null;
+    },
+  });
 
   const app = Fastify({
     logger:
@@ -420,6 +446,9 @@ export async function buildApp(
     return walletPublic(wallet);
   });
 
+  // --- Public hosted checkout (no secrets) ---
+  registerCheckoutRoutes(app, { paymentRouter, eventBus });
+
   // --- Payments ---
   app.post('/v1/payments', {
     preHandler: [app.authenticate, app.requireScope('payments:write')],
@@ -428,7 +457,7 @@ export async function buildApp(
       return;
     }
     const body = createPaymentRequestSchema.parse(request.body);
-    const payment = await payments.create(
+    const payment = await paymentRouter.createPayment(
       request.auth!.merchantId,
       body,
       request.idempotencyKey!,
@@ -618,19 +647,115 @@ export async function buildApp(
     return reply.status(204).send();
   });
 
+  app.post('/v1/webhooks/deliveries/:id/replay', {
+    preHandler: [app.authenticate, app.requireScope('webhooks:manage')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    const delivery = await outboxWriter.replayDelivery(request.auth!.merchantId, id);
+    return {
+      id: delivery.id,
+      status: delivery.status,
+      event_type: delivery.eventType,
+      attempts: delivery.attempts,
+      next_attempt_at: delivery.nextAttemptAt?.toISOString() ?? null,
+    };
+  });
+
+  // --- Reconciliation (OWNER | ADMIN | FINANCE) ---
+  app.post('/v1/reconciliation/runs', {
+    preHandler: [app.authenticate, app.requireScope('ledger:read')],
+  }, async (request, reply) => {
+    assertFinanceRole(request.auth?.role);
+    const body = z
+      .object({
+        merchantId: z.string().min(1).optional(),
+        paymentIds: z.array(z.string().min(1)).optional(),
+      })
+      .parse(request.body ?? {});
+    const result = await reconciliation.run({
+      merchantId: body.merchantId ?? request.auth!.merchantId,
+      ...(body.paymentIds !== undefined ? { paymentIds: body.paymentIds } : {}),
+    });
+    return reply.status(201).send(reconciliationPublic(result.run, result.discrepancies));
+  });
+
+  app.get('/v1/reconciliation/runs/:id', {
+    preHandler: [app.authenticate, app.requireScope('ledger:read')],
+  }, async (request) => {
+    assertFinanceRole(request.auth?.role);
+    const { id } = request.params as { id: string };
+    const run = await store.getReconciliationRun(id);
+    if (!run) {
+      throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Reconciliation run not found' });
+    }
+    if (run.merchantId && run.merchantId !== request.auth!.merchantId) {
+      throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Reconciliation run not found' });
+    }
+    const discrepancies = await store.listReconciliationDiscrepancies(id);
+    return reconciliationPublic(run, discrepancies);
+  });
+
+  app.addHook('onClose', async () => {
+    await eventBus.close();
+  });
+
   const services: AppServices = {
     store,
     auth,
     apiKeys,
     payments,
+    paymentRouter,
     bitcoinRail,
     lightningRail,
     webhooks,
+    outboxWriter,
+    eventBus,
+    reconciliation,
     rates,
     config,
   };
   Object.defineProperty(app, 'services', { value: services, enumerable: true });
   return app as unknown as FastifyInstance & { services: AppServices };
+}
+
+function assertFinanceRole(role: string | undefined): void {
+  // JWT sessions must be OWNER | ADMIN | FINANCE. API keys omit role and rely on ledger:read scope.
+  if (role === undefined) {
+    return;
+  }
+  if (role !== 'OWNER' && role !== 'ADMIN' && role !== 'FINANCE') {
+    throw new SatoshiFlowError({
+      code: 'FORBIDDEN',
+      message: 'Reconciliation requires OWNER, ADMIN, or FINANCE role',
+    });
+  }
+}
+
+function reconciliationPublic(
+  run: Awaited<ReturnType<AppStore['getReconciliationRun']>> & object,
+  discrepancies: Awaited<ReturnType<AppStore['listReconciliationDiscrepancies']>>,
+) {
+  if (!run) {
+    throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Reconciliation run not found' });
+  }
+  return {
+    id: run.id,
+    merchant_id: run.merchantId,
+    status: run.status,
+    started_at: run.startedAt.toISOString(),
+    finished_at: run.finishedAt?.toISOString() ?? null,
+    summary: run.summary,
+    discrepancies: discrepancies.map((d) => ({
+      id: d.id,
+      payment_intent_id: d.paymentIntentId,
+      kind: d.kind,
+      expected: d.expectedJson,
+      observed: d.observedJson,
+      status: d.status,
+      notes: d.notes,
+      created_at: d.createdAt.toISOString(),
+    })),
+  };
 }
 
 function resolveFeeNodeFromEnv(config: AppConfig): LightningNodeClient | null {

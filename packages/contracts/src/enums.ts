@@ -45,6 +45,35 @@ export function isCustomerDualInvoiceStrategy(
 export const PAYMENT_RAILS = ['ONCHAIN', 'LIGHTNING', 'AUTO'] as const;
 export type PaymentRail = (typeof PAYMENT_RAILS)[number];
 
+/**
+ * Friendly aliases used by orchestration docs / checkout UX.
+ * Always normalize to PAYMENT_RAILS before persistence.
+ */
+export const PAYMENT_RAIL_ALIASES = {
+  BITCOIN: 'ONCHAIN',
+  BOTH: 'AUTO',
+  ONCHAIN: 'ONCHAIN',
+  LIGHTNING: 'LIGHTNING',
+  AUTO: 'AUTO',
+} as const;
+
+export type PaymentRailAlias = keyof typeof PAYMENT_RAIL_ALIASES;
+
+/** Hosted checkout SSE event names (verified state updates only). */
+export const CHECKOUT_SSE_EVENTS = [
+  'PAYMENT_DETECTED',
+  'CONFIRMING',
+  'PAID',
+  'FEE_PENDING',
+  'EXPIRED',
+  'UNDERPAID',
+  'OVERPAID',
+  'PARTIALLY_PAID',
+  'CONNECTED',
+] as const;
+
+export type CheckoutSseEvent = (typeof CHECKOUT_SSE_EVENTS)[number];
+
 export const WEBHOOK_EVENT_TYPES = [
   'payment.payment_ready',
   'payment.payment_detected',
@@ -65,7 +94,18 @@ export const QUEUE_NAMES = [
   'sf.webhooks.deliver',
   'sf.fees.bill',
   'sf.payments.expire',
+  'sf.outbox.relay',
 ] as const;
+
+export const OUTBOX_EVENT_STATUSES = [
+  'PENDING',
+  'PROCESSING',
+  'PUBLISHED',
+  'FAILED',
+  'DEAD_LETTER',
+] as const;
+
+export type OutboxEventStatus = (typeof OUTBOX_EVENT_STATUSES)[number];
 
 export type QueueName = (typeof QUEUE_NAMES)[number];
 
@@ -90,6 +130,15 @@ export function isFeeMode(value: string): value is FeeMode {
 
 export function isPaymentRail(value: string): value is PaymentRail {
   return (PAYMENT_RAILS as readonly string[]).includes(value);
+}
+
+/** Normalize BITCOIN/BOTH aliases into frozen PAYMENT_RAILS values. */
+export function normalizePaymentRail(value: string): PaymentRail | null {
+  const upper = value.toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(PAYMENT_RAIL_ALIASES, upper)) {
+    return PAYMENT_RAIL_ALIASES[upper as PaymentRailAlias];
+  }
+  return isPaymentRail(upper) ? upper : null;
 }
 
 export function isWebhookEventType(value: string): value is WebhookEventType {

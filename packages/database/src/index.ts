@@ -68,6 +68,27 @@ export {
   type DevSeedResult,
 } from './seed/dev-fixtures.js';
 
+export {
+  MemoryOutbox,
+  outboxBackoffMs,
+} from './outbox/memory-outbox.js';
+
+export type {
+  AtomicSettlementCommitInput,
+  EnqueueOutboxInput,
+  EnqueueOutboxResult,
+  OutboxEventRecord,
+} from './outbox/types.js';
+
+export type {
+  DiscrepancyKind,
+  ReconciliationDiscrepancyRecord,
+  ReconciliationDiscrepancyStatus,
+  ReconciliationRunRecord,
+  ReconciliationRunStatus,
+  ReconciliationSummary,
+} from './reconciliation/types.js';
+
 export const DATABASE_PACKAGE = '@satoshiflow/database' as const;
 
 export function assertPrismaSchemaPresent(): string {

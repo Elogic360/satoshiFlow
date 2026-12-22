@@ -1,10 +1,16 @@
 import type {
   FeeMode,
   LightningFeeStrategy,
+  OutboxEventStatus,
   PaymentRail,
   PaymentStatus,
   WebhookEventType,
 } from '@satoshiflow/contracts';
+import type {
+  ReconciliationDiscrepancyRecord,
+  ReconciliationRunRecord,
+  ReconciliationSummary,
+} from '@satoshiflow/database';
 import type { ApiKeyScope, MerchantUserRole } from '@satoshiflow/validation';
 
 export interface MerchantRecord {
@@ -189,6 +195,26 @@ export interface WebhookDeliveryRecord {
   updatedAt: Date;
 }
 
+export interface OutboxEventStoreRecord {
+  id: string;
+  aggregateType: string;
+  aggregateId: string;
+  eventType: string;
+  payload: Record<string, unknown>;
+  status: OutboxEventStatus;
+  attempts: number;
+  availableAt: Date;
+  publishedAt: Date | null;
+  lastError: string | null;
+  idempotencyKey: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type EnqueueOutboxStoreResult =
+  | { status: 'enqueued'; event: OutboxEventStoreRecord }
+  | { status: 'duplicate'; event: OutboxEventStoreRecord };
+
 export interface IdempotencyRecord {
   id: string;
   scope: string;
@@ -328,6 +354,10 @@ export interface AppStore {
       >
     >,
   ): Promise<WebhookDeliveryRecord | null>;
+  getWebhookDelivery(
+    merchantId: string,
+    deliveryId: string,
+  ): Promise<WebhookDeliveryRecord | null>;
 
   getIdempotency(scope: string, key: string): Promise<IdempotencyRecord | null>;
   putIdempotency(record: Omit<IdempotencyRecord, 'id' | 'createdAt'> & { id?: string }): Promise<IdempotencyRecord>;
@@ -336,7 +366,54 @@ export interface AppStore {
     merchantId: string,
     options: { cursor?: string; limit: number },
   ): Promise<{ items: LedgerJournalRecord[]; nextCursor: string | null }>;
+  listLedgerEntriesForPayment(paymentIntentId: string): Promise<LedgerJournalRecord[]>;
   appendLedgerJournal(record: Omit<LedgerJournalRecord, 'id' | 'createdAt'> & { id?: string }): Promise<LedgerJournalRecord>;
+
+  /** Payments with expiresAt <= now still in open statuses. */
+  listExpirablePayments(now: Date): Promise<PaymentIntentRecord[]>;
+  /** Settled (PAID/ACCOUNTED) payments for reconciliation. */
+  listSettledPaymentsForReconciliation(
+    merchantId: string | null,
+  ): Promise<PaymentIntentRecord[]>;
+
+  enqueueOutboxEvent(input: {
+    aggregateType: string;
+    aggregateId: string;
+    eventType: string;
+    payload: Record<string, unknown>;
+    idempotencyKey: string;
+    availableAt?: Date;
+  }): Promise<EnqueueOutboxStoreResult>;
+  claimPendingOutboxEvents(limit?: number, now?: Date): Promise<OutboxEventStoreRecord[]>;
+  updateOutboxEvent(
+    id: string,
+    patch: Partial<
+      Pick<
+        OutboxEventStoreRecord,
+        'status' | 'attempts' | 'availableAt' | 'publishedAt' | 'lastError'
+      >
+    >,
+  ): Promise<OutboxEventStoreRecord | null>;
+  getOutboxEvent(id: string): Promise<OutboxEventStoreRecord | null>;
+
+  createReconciliationRun(
+    record: Omit<ReconciliationRunRecord, 'summary'> & {
+      summary: ReconciliationSummary | null;
+    },
+  ): Promise<ReconciliationRunRecord>;
+  updateReconciliationRun(
+    id: string,
+    patch: Partial<
+      Pick<ReconciliationRunRecord, 'status' | 'finishedAt' | 'summary'>
+    >,
+  ): Promise<ReconciliationRunRecord | null>;
+  getReconciliationRun(id: string): Promise<ReconciliationRunRecord | null>;
+  createReconciliationDiscrepancy(
+    record: ReconciliationDiscrepancyRecord,
+  ): Promise<ReconciliationDiscrepancyRecord>;
+  listReconciliationDiscrepancies(
+    runId: string,
+  ): Promise<ReconciliationDiscrepancyRecord[]>;
 
   ping(): Promise<boolean>;
 }

@@ -1,21 +1,39 @@
 import { createPrefixedId } from '@satoshiflow/shared';
+import type {
+  ReconciliationDiscrepancyRecord,
+  ReconciliationRunRecord,
+  ReconciliationSummary,
+} from '@satoshiflow/database';
 import type { MerchantUserRole } from '@satoshiflow/validation';
 import type {
   ApiKeyRecord,
   AppStore,
   BitcoinAttemptRecord,
+  EnqueueOutboxStoreResult,
   FeeObligationRecord,
   IdempotencyRecord,
   LedgerJournalRecord,
   LightningAttemptRecord,
   MerchantRecord,
   MerchantUserRecord,
+  OutboxEventStoreRecord,
   PaymentIntentRecord,
   WalletConfigRecord,
   WebhookDeliveryRecord,
   WebhookEndpointRecord,
 } from './types.js';
 import type { PaymentStatus } from '@satoshiflow/contracts';
+
+const OPEN_FOR_EXPIRY: ReadonlySet<PaymentStatus> = new Set([
+  'CREATED',
+  'QUOTED',
+  'PAYMENT_READY',
+  'PAYMENT_DETECTED',
+  'CONFIRMING',
+  'PARTIALLY_PAID',
+  'UNDERPAID',
+  'REPLACED',
+]);
 
 export class MemoryStore implements AppStore {
   readonly merchants = new Map<string, MerchantRecord>();
@@ -32,6 +50,10 @@ export class MemoryStore implements AppStore {
   readonly deliveries = new Map<string, WebhookDeliveryRecord>();
   readonly idempotency = new Map<string, IdempotencyRecord>();
   readonly ledger = new Map<string, LedgerJournalRecord>();
+  readonly outbox = new Map<string, OutboxEventStoreRecord>();
+  readonly outboxByIdempotency = new Map<string, string>();
+  readonly reconciliationRuns = new Map<string, ReconciliationRunRecord>();
+  readonly reconciliationDiscrepancies = new Map<string, ReconciliationDiscrepancyRecord>();
 
   async createMerchant(input: {
     name: string;
@@ -504,6 +526,17 @@ export class MemoryStore implements AppStore {
     return updated;
   }
 
+  async getWebhookDelivery(
+    merchantId: string,
+    deliveryId: string,
+  ): Promise<WebhookDeliveryRecord | null> {
+    const delivery = this.deliveries.get(deliveryId);
+    if (!delivery) return null;
+    const endpoint = this.webhooks.get(delivery.webhookEndpointId);
+    if (!endpoint || endpoint.merchantId !== merchantId) return null;
+    return delivery;
+  }
+
   async getIdempotency(scope: string, key: string): Promise<IdempotencyRecord | null> {
     return this.idempotency.get(`${scope}:${key}`) ?? null;
   }
@@ -541,6 +574,10 @@ export class MemoryStore implements AppStore {
     return { items: page, nextCursor };
   }
 
+  async listLedgerEntriesForPayment(paymentIntentId: string): Promise<LedgerJournalRecord[]> {
+    return [...this.ledger.values()].filter((e) => e.paymentIntentId === paymentIntentId);
+  }
+
   async appendLedgerJournal(
     record: Omit<LedgerJournalRecord, 'id' | 'createdAt'> & { id?: string },
   ): Promise<LedgerJournalRecord> {
@@ -556,6 +593,137 @@ export class MemoryStore implements AppStore {
     };
     this.ledger.set(created.id, created);
     return created;
+  }
+
+  async listExpirablePayments(now: Date): Promise<PaymentIntentRecord[]> {
+    return [...this.payments.values()].filter(
+      (p) =>
+        OPEN_FOR_EXPIRY.has(p.status) &&
+        p.expiresAt !== null &&
+        p.expiresAt.getTime() <= now.getTime(),
+    );
+  }
+
+  async listSettledPaymentsForReconciliation(
+    merchantId: string | null,
+  ): Promise<PaymentIntentRecord[]> {
+    return [...this.payments.values()].filter(
+      (p) =>
+        (p.status === 'PAID' || p.status === 'ACCOUNTED') &&
+        (merchantId === null || p.merchantId === merchantId),
+    );
+  }
+
+  async enqueueOutboxEvent(input: {
+    aggregateType: string;
+    aggregateId: string;
+    eventType: string;
+    payload: Record<string, unknown>;
+    idempotencyKey: string;
+    availableAt?: Date;
+  }): Promise<EnqueueOutboxStoreResult> {
+    const existingId = this.outboxByIdempotency.get(input.idempotencyKey);
+    if (existingId) {
+      const existing = this.outbox.get(existingId);
+      if (existing) {
+        return { status: 'duplicate', event: existing };
+      }
+    }
+    const now = new Date();
+    const event: OutboxEventStoreRecord = {
+      id: createPrefixedId('obx'),
+      aggregateType: input.aggregateType,
+      aggregateId: input.aggregateId,
+      eventType: input.eventType,
+      payload: input.payload,
+      status: 'PENDING',
+      attempts: 0,
+      availableAt: input.availableAt ?? now,
+      publishedAt: null,
+      lastError: null,
+      idempotencyKey: input.idempotencyKey,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.outbox.set(event.id, event);
+    this.outboxByIdempotency.set(event.idempotencyKey, event.id);
+    return { status: 'enqueued', event };
+  }
+
+  async claimPendingOutboxEvents(
+    limit = 50,
+    now: Date = new Date(),
+  ): Promise<OutboxEventStoreRecord[]> {
+    return [...this.outbox.values()]
+      .filter(
+        (e) =>
+          (e.status === 'PENDING' || e.status === 'FAILED') &&
+          e.availableAt.getTime() <= now.getTime(),
+      )
+      .sort((a, b) => a.availableAt.getTime() - b.availableAt.getTime())
+      .slice(0, limit);
+  }
+
+  async updateOutboxEvent(
+    id: string,
+    patch: Partial<
+      Pick<
+        OutboxEventStoreRecord,
+        'status' | 'attempts' | 'availableAt' | 'publishedAt' | 'lastError'
+      >
+    >,
+  ): Promise<OutboxEventStoreRecord | null> {
+    const existing = this.outbox.get(id);
+    if (!existing) return null;
+    const updated: OutboxEventStoreRecord = {
+      ...existing,
+      ...patch,
+      updatedAt: new Date(),
+    };
+    this.outbox.set(id, updated);
+    return updated;
+  }
+
+  async getOutboxEvent(id: string): Promise<OutboxEventStoreRecord | null> {
+    return this.outbox.get(id) ?? null;
+  }
+
+  async createReconciliationRun(
+    record: Omit<ReconciliationRunRecord, 'summary'> & {
+      summary: ReconciliationSummary | null;
+    },
+  ): Promise<ReconciliationRunRecord> {
+    const created: ReconciliationRunRecord = { ...record };
+    this.reconciliationRuns.set(created.id, created);
+    return created;
+  }
+
+  async updateReconciliationRun(
+    id: string,
+    patch: Partial<Pick<ReconciliationRunRecord, 'status' | 'finishedAt' | 'summary'>>,
+  ): Promise<ReconciliationRunRecord | null> {
+    const existing = this.reconciliationRuns.get(id);
+    if (!existing) return null;
+    const updated: ReconciliationRunRecord = { ...existing, ...patch };
+    this.reconciliationRuns.set(id, updated);
+    return updated;
+  }
+
+  async getReconciliationRun(id: string): Promise<ReconciliationRunRecord | null> {
+    return this.reconciliationRuns.get(id) ?? null;
+  }
+
+  async createReconciliationDiscrepancy(
+    record: ReconciliationDiscrepancyRecord,
+  ): Promise<ReconciliationDiscrepancyRecord> {
+    this.reconciliationDiscrepancies.set(record.id, record);
+    return record;
+  }
+
+  async listReconciliationDiscrepancies(
+    runId: string,
+  ): Promise<ReconciliationDiscrepancyRecord[]> {
+    return [...this.reconciliationDiscrepancies.values()].filter((d) => d.runId === runId);
   }
 
   async ping(): Promise<boolean> {
