@@ -23,8 +23,24 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const FEE_MODES = ['CUSTOMER_PAYS', 'MERCHANT_PAYS'] as const;
 export type FeeMode = (typeof FEE_MODES)[number];
 
-export const LIGHTNING_FEE_STRATEGIES = ['TWO_STEP_CUSTOMER', 'MERCHANT_PAID_PERIODIC'] as const;
+/**
+ * Frozen LN fee strategies.
+ * CUSTOMER_DUAL_INVOICE is the preferred name for two independent BOLT11 invoices;
+ * TWO_STEP_CUSTOMER remains as the Phase-0 contract alias (same semantics).
+ */
+export const LIGHTNING_FEE_STRATEGIES = [
+  'TWO_STEP_CUSTOMER',
+  'CUSTOMER_DUAL_INVOICE',
+  'MERCHANT_PAID_PERIODIC',
+] as const;
 export type LightningFeeStrategy = (typeof LIGHTNING_FEE_STRATEGIES)[number];
+
+/** True for two-independent-invoice customer checkout modes. */
+export function isCustomerDualInvoiceStrategy(
+  strategy: LightningFeeStrategy,
+): boolean {
+  return strategy === 'CUSTOMER_DUAL_INVOICE' || strategy === 'TWO_STEP_CUSTOMER';
+}
 
 export const PAYMENT_RAILS = ['ONCHAIN', 'LIGHTNING', 'AUTO'] as const;
 export type PaymentRail = (typeof PAYMENT_RAILS)[number];

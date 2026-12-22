@@ -1,7 +1,6 @@
 # Headless CI / local regtest topology aligned with Polar v4.0.0 node versions.
 # Images: btcpayserver/bitcoin:29.0 + lightninglabs/lnd:v0.19.3-beta (×3)
-# bitcoind RPC is published on 127.0.0.1 only for REGTEST_ENABLED proof tests.
-# LND REST/gRPC remain compose-network-only (no public binds).
+# bitcoind RPC + LND REST are published on 127.0.0.1 only for REGTEST_ENABLED proof tests.
 # Use: docker compose -f docker-compose.regtest.yml up -d
 # Then: bash scripts/regtest/bootstrap.sh
 
@@ -82,6 +81,8 @@ services:
       - --tlsextradomain=lnd-customer
       - --tlsextraip=127.0.0.1
       - --lnddir=/data/lnd-customer
+    ports:
+      - '127.0.0.1:${LND_CUSTOMER_REST_HOST_PORT:-8081}:8080'
     networks:
       satoshiflow-regtest:
         aliases:
@@ -121,6 +122,8 @@ services:
       - --tlsextradomain=lnd-merchant
       - --tlsextraip=127.0.0.1
       - --lnddir=/data/lnd-merchant
+    ports:
+      - '127.0.0.1:${LND_MERCHANT_REST_HOST_PORT:-8082}:8080'
     networks:
       satoshiflow-regtest:
         aliases:
@@ -160,6 +163,8 @@ services:
       - --tlsextradomain=lnd-satoshiflow
       - --tlsextraip=127.0.0.1
       - --lnddir=/data/lnd-satoshiflow
+    ports:
+      - '127.0.0.1:${LND_SATOSHIFLOW_REST_HOST_PORT:-8083}:8080'
     networks:
       satoshiflow-regtest:
         aliases:

@@ -16,6 +16,7 @@ import {
   onchainWalletConfigSchema,
   refreshTokenRequestSchema,
   registerMerchantRequestSchema,
+  settleFeeObligationRequestSchema,
   updateWebhookEndpointSchema,
 } from '@satoshiflow/validation';
 import { encryptAesGcm, hashPassword } from './lib/crypto.js';
@@ -34,12 +35,21 @@ import {
 } from './services/exchange-rate.js';
 import { PaymentService } from './services/payments.js';
 import { BitcoinRailService } from './services/bitcoin-rail.js';
+import {
+  buildLndNodeClient,
+  LightningRailService,
+} from './services/lightning-rail.js';
 import { WebhookService, type WebhookDeliveryJob } from './services/webhooks.js';
 import { MemoryStore } from './store/memory-store.js';
 import type { AppStore } from './store/types.js';
 import type { Queue } from 'bullmq';
 import { buildOpenApiDocument } from './openapi.js';
-import { BitcoinRpcClient } from '@satoshiflow/blockchain';
+import {
+  assertLeastPrivilegeCredentials,
+  BitcoinRpcClient,
+  type LightningNodeClient,
+} from '@satoshiflow/blockchain';
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 
 export interface BuildAppOptions {
@@ -48,7 +58,12 @@ export interface BuildAppOptions {
   exchangeRateProvider?: ExchangeRateProvider;
   webhookQueue?: Queue<WebhookDeliveryJob> | null;
   onchainWatchQueue?: Queue | null;
+  lightningWatchQueue?: Queue | null;
   bitcoinRpc?: BitcoinRpcClient | null;
+  /** Injected Lightning fee node (tests / lab). */
+  lightningFeeNode?: LightningNodeClient | null;
+  /** Injected merchant Lightning node override (tests / lab). */
+  lightningMerchantNode?: LightningNodeClient | null;
   logger?: boolean | object;
 }
 
@@ -58,11 +73,11 @@ export interface AppServices {
   apiKeys: ApiKeyService;
   payments: PaymentService;
   bitcoinRail: BitcoinRailService;
+  lightningRail: LightningRailService;
   webhooks: WebhookService;
   rates: ExchangeRateService;
   config: AppConfig;
 }
-
 export async function buildApp(
   options: BuildAppOptions = {},
 ): Promise<FastifyInstance & { services: AppServices }> {
@@ -128,6 +143,18 @@ export async function buildApp(
     watchQueue: options.onchainWatchQueue ?? null,
   });
 
+  const feeNode =
+    options.lightningFeeNode !== undefined
+      ? options.lightningFeeNode
+      : resolveFeeNodeFromEnv(config);
+  const lightningRail = new LightningRailService(store, {
+    feeNode,
+    encryptionKey,
+    invoiceExpirySeconds: 3600,
+    watchQueue: options.lightningWatchQueue ?? null,
+    labMerchantNode: options.lightningMerchantNode ?? null,
+  });
+
   const payments = new PaymentService(
     store,
     rates,
@@ -137,6 +164,7 @@ export async function buildApp(
       checkoutBaseUrl: config.env.CHECKOUT_BASE_URL,
     },
     bitcoinRail,
+    lightningRail,
   );
   const webhooks = new WebhookService(store, options.webhookQueue ?? null);
 
@@ -329,6 +357,12 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('wallets:manage')],
   }, async (request) => {
     const body = lightningWalletConfigSchema.parse(request.body);
+    assertLeastPrivilegeCredentials({
+      implementation: body.implementation,
+      credential: body.credentialHex,
+      credentialLabel: body.credentialLabel ?? 'merchant-scoped-credential',
+      declaredPermissions: body.allowedScopes,
+    });
     const encrypted = encryptAesGcm(body.credentialHex, encryptionKey);
     const wallet = await store.upsertWalletConfig(request.auth!.merchantId, {
       lightningNodePubkey: body.nodePubkey,
@@ -369,6 +403,12 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('wallets:manage')],
   }, async (request) => {
     const body = lightningWalletConfigSchema.parse(request.body);
+    assertLeastPrivilegeCredentials({
+      implementation: body.implementation,
+      credential: body.credentialHex,
+      credentialLabel: body.credentialLabel ?? 'merchant-scoped-credential',
+      declaredPermissions: body.allowedScopes,
+    });
     const encrypted = encryptAesGcm(body.credentialHex, encryptionKey);
     const wallet = await store.upsertWalletConfig(request.auth!.merchantId, {
       lightningNodePubkey: body.nodePubkey,
@@ -471,6 +511,36 @@ export async function buildApp(
     };
   });
 
+  app.get('/v1/payments/:id/lightning', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return lightningRail.getLightningDetails(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/fee-obligations/:id/settle-invoice', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = settleFeeObligationRequestSchema.parse(request.body ?? {});
+    const result = await lightningRail.settleFeeObligationInvoice(
+      request.auth!.merchantId,
+      id,
+      {
+        ...(body.memo !== undefined ? { memo: body.memo } : {}),
+        ...(body.expirySeconds !== undefined ? { expirySeconds: body.expirySeconds } : {}),
+      },
+    );
+    return reply.status(201).send({
+      fee_obligation_id: result.obligation.id,
+      amount_sats: result.obligation.amountSats.toString(),
+      payment_request: result.paymentRequest,
+      payment_hash: result.paymentHash,
+      fee_node_pubkey: result.feeNodePubkey,
+      status: result.obligation.status,
+    });
+  });
+
   // Explicitly reject simulation confirm outside lab
   app.post('/v1/payments/:id/confirm', async () => {
     throw new SimulationDisabledError();
@@ -554,12 +624,54 @@ export async function buildApp(
     apiKeys,
     payments,
     bitcoinRail,
+    lightningRail,
     webhooks,
     rates,
     config,
   };
   Object.defineProperty(app, 'services', { value: services, enumerable: true });
   return app as unknown as FastifyInstance & { services: AppServices };
+}
+
+function resolveFeeNodeFromEnv(config: AppConfig): LightningNodeClient | null {
+  const restUrl =
+    config.env.LND_SATOSHIFLOW_REST_URL ??
+    config.env.SATOSHIFLOW_LIGHTNING_FEE_NODE_URL ??
+    config.env.LND_REST_URL;
+  if (!restUrl) {
+    return null;
+  }
+
+  let macaroonHex = config.env.LND_MACAROON_HEX;
+  const macaroonPath =
+    config.env.LND_SATOSHIFLOW_MACAROON_PATH ?? config.env.LND_MACAROON_PATH;
+  if (!macaroonHex && macaroonPath) {
+    try {
+      macaroonHex = readFileSync(macaroonPath).toString('hex');
+    } catch {
+      return null;
+    }
+  }
+  if (!macaroonHex) {
+    return null;
+  }
+
+  let tlsCertPem: string | undefined;
+  if (config.env.LND_TLS_CERT_PATH) {
+    try {
+      tlsCertPem = readFileSync(config.env.LND_TLS_CERT_PATH, 'utf8');
+    } catch {
+      tlsCertPem = undefined;
+    }
+  }
+
+  return buildLndNodeClient({
+    endpoint: restUrl,
+    macaroonHex,
+    ...(tlsCertPem !== undefined ? { tlsCertPem } : {}),
+    rejectUnauthorized: config.env.LND_TLS_REJECT_UNAUTHORIZED,
+    label: 'satoshiflow-fee-invoice.macaroon',
+  });
 }
 
 function walletPublic(wallet: Awaited<ReturnType<AppStore['upsertWalletConfig']>>) {

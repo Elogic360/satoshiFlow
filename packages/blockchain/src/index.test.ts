@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BitcoinProvider, LightningProvider } from './index.js';
+import {
+  BitcoinProvider,
+  LightningProvider,
+  assertLeastPrivilegeCredentials,
+  normalizeLightningFeeMode,
+} from './index.js';
 
 describe('@satoshiflow/blockchain', () => {
   it('constructs providers without performing network I/O', () => {
@@ -15,5 +20,16 @@ describe('@satoshiflow/blockchain', () => {
     });
     expect(btc).toBeInstanceOf(BitcoinProvider);
     expect(ln).toBeInstanceOf(LightningProvider);
+  });
+
+  it('exports Lightning Phase 5 helpers', () => {
+    expect(normalizeLightningFeeMode('TWO_STEP_CUSTOMER')).toBe('CUSTOMER_DUAL_INVOICE');
+    expect(() =>
+      assertLeastPrivilegeCredentials({
+        implementation: 'LND',
+        credential: 'ab'.repeat(16),
+        credentialLabel: 'admin.macaroon',
+      }),
+    ).toThrow();
   });
 });

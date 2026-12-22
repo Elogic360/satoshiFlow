@@ -7,6 +7,7 @@ import type {
   FeeObligationRecord,
   IdempotencyRecord,
   LedgerJournalRecord,
+  LightningAttemptRecord,
   MerchantRecord,
   MerchantUserRecord,
   PaymentIntentRecord,
@@ -26,6 +27,7 @@ export class MemoryStore implements AppStore {
   readonly payments = new Map<string, PaymentIntentRecord>();
   readonly feeObligations = new Map<string, FeeObligationRecord>();
   readonly bitcoinAttempts = new Map<string, BitcoinAttemptRecord>();
+  readonly lightningAttempts = new Map<string, LightningAttemptRecord>();
   readonly webhooks = new Map<string, WebhookEndpointRecord>();
   readonly deliveries = new Map<string, WebhookDeliveryRecord>();
   readonly idempotency = new Map<string, IdempotencyRecord>();
@@ -312,6 +314,31 @@ export class MemoryStore implements AppStore {
     return created;
   }
 
+  async getFeeObligation(merchantId: string, id: string): Promise<FeeObligationRecord | null> {
+    const obligation = this.feeObligations.get(id);
+    if (!obligation || obligation.merchantId !== merchantId) {
+      return null;
+    }
+    return obligation;
+  }
+
+  async getFeeObligationById(id: string): Promise<FeeObligationRecord | null> {
+    return this.feeObligations.get(id) ?? null;
+  }
+
+  async updateFeeObligation(
+    id: string,
+    patch: Partial<Omit<FeeObligationRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<FeeObligationRecord | null> {
+    const existing = this.feeObligations.get(id);
+    if (!existing) {
+      return null;
+    }
+    const updated: FeeObligationRecord = { ...existing, ...patch, updatedAt: new Date() };
+    this.feeObligations.set(id, updated);
+    return updated;
+  }
+
   async createBitcoinAttempt(
     record: Omit<BitcoinAttemptRecord, 'createdAt' | 'updatedAt'>,
   ): Promise<BitcoinAttemptRecord> {
@@ -341,6 +368,45 @@ export class MemoryStore implements AppStore {
   async listWatchableBitcoinAttempts(): Promise<BitcoinAttemptRecord[]> {
     return [...this.bitcoinAttempts.values()].filter(
       (a) => a.txid !== null && a.status !== 'CONFIRMED_N' && a.status !== 'RBF_CONFLICT',
+    );
+  }
+
+  async createLightningAttempt(
+    record: Omit<LightningAttemptRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<LightningAttemptRecord> {
+    const now = new Date();
+    const created: LightningAttemptRecord = { ...record, createdAt: now, updatedAt: now };
+    this.lightningAttempts.set(created.paymentIntentId, created);
+    return created;
+  }
+
+  async getLightningAttempt(paymentIntentId: string): Promise<LightningAttemptRecord | null> {
+    return this.lightningAttempts.get(paymentIntentId) ?? null;
+  }
+
+  async updateLightningAttempt(
+    paymentIntentId: string,
+    patch: Partial<
+      Omit<LightningAttemptRecord, 'id' | 'paymentIntentId' | 'createdAt' | 'updatedAt'>
+    >,
+  ): Promise<LightningAttemptRecord | null> {
+    const existing = this.lightningAttempts.get(paymentIntentId);
+    if (!existing) {
+      return null;
+    }
+    const updated: LightningAttemptRecord = { ...existing, ...patch, updatedAt: new Date() };
+    this.lightningAttempts.set(paymentIntentId, updated);
+    return updated;
+  }
+
+  async listWatchableLightningAttempts(): Promise<LightningAttemptRecord[]> {
+    return [...this.lightningAttempts.values()].filter(
+      (a) =>
+        a.status !== 'BOTH_SETTLED' &&
+        a.status !== 'MERCHANT_SETTLED_OBLIGATION' &&
+        a.status !== 'EXPIRED' &&
+        a.status !== 'FAILED' &&
+        a.status !== 'CANCELED',
     );
   }
 

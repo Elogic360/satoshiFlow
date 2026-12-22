@@ -69,8 +69,19 @@ export const paymentResponseSchema = z.object({
       .nullable(),
     lightning: z
       .object({
+        mode: z.enum(['MERCHANT_PAID_PERIODIC', 'CUSTOMER_DUAL_INVOICE']),
+        /** Number of independent BOLT11 invoices the customer must pay (1 or 2). */
+        independent_invoices: z.union([z.literal(1), z.literal(2)]),
+        /** Number of independent wallet payments/taps required from the customer. */
+        customer_wallet_payments: z.union([z.literal(1), z.literal(2)]),
+        /** Always false — BOLT11/MPP cannot split across two unrelated pubkeys. */
+        fake_single_payment_split: z.literal(false),
         merchant_invoice: z.string().nullable(),
+        merchant_payment_hash: z.string().nullable(),
+        merchant_node_pubkey: z.string().nullable(),
         fee_invoice: z.string().nullable(),
+        fee_payment_hash: z.string().nullable(),
+        fee_node_pubkey: z.string().nullable(),
         fee_obligation_id: z.string().nullable(),
       })
       .nullable(),
@@ -80,6 +91,51 @@ export const paymentResponseSchema = z.object({
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
+
+export const lightningPaymentDetailsSchema = z.object({
+  payment_id: z.string(),
+  status: z.enum(PAYMENT_STATUSES),
+  mode: z.enum(['MERCHANT_PAID_PERIODIC', 'CUSTOMER_DUAL_INVOICE']),
+  checkout_url: z.string().url().nullable(),
+  independent_invoices: z.union([z.literal(1), z.literal(2)]),
+  customer_wallet_payments: z.union([z.literal(1), z.literal(2)]),
+  fake_single_payment_split: z.literal(false),
+  merchant: z.object({
+    payment_request: z.string().nullable(),
+    payment_hash: z.string().nullable(),
+    node_pubkey: z.string().nullable(),
+    amount_sats: z.string(),
+    status: z.string(),
+  }),
+  fee: z.object({
+    payment_request: z.string().nullable(),
+    payment_hash: z.string().nullable(),
+    node_pubkey: z.string().nullable(),
+    amount_sats: z.string(),
+    status: z.string(),
+    obligation_id: z.string().nullable(),
+  }),
+});
+
+export type LightningPaymentDetails = z.infer<typeof lightningPaymentDetailsSchema>;
+
+export const settleFeeObligationRequestSchema = z.object({
+  memo: z.string().min(1).max(200).optional(),
+  expirySeconds: z.number().int().positive().max(604_800).optional(),
+});
+
+export type SettleFeeObligationRequest = z.infer<typeof settleFeeObligationRequestSchema>;
+
+export const settleFeeObligationResponseSchema = z.object({
+  fee_obligation_id: z.string(),
+  amount_sats: z.string(),
+  payment_request: z.string(),
+  payment_hash: z.string(),
+  fee_node_pubkey: z.string(),
+  status: z.enum(['OPEN', 'INVOICED', 'PAID', 'CANCELLED', 'WRITTEN_OFF']),
+});
+
+export type SettleFeeObligationResponse = z.infer<typeof settleFeeObligationResponseSchema>;
 
 export type PaymentResponse = z.infer<typeof paymentResponseSchema>;
 

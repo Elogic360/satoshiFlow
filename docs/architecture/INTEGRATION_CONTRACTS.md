@@ -60,7 +60,9 @@ Idempotency: `Idempotency-Key` on creates where noted.
 | POST | `/v1/products` | Key | Create product |
 | POST | `/v1/payments` | **Required** | Create payment + quote + instructions |
 | GET | `/v1/payments/:id` | — | Fetch payment |
+| GET | `/v1/payments/:id/lightning` | — | Lightning invoices / dual-invoice presentation |
 | GET | `/v1/payments/:id/events` | — | SSE status stream |
+| POST | `/v1/fee-obligations/:id/settle-invoice` | Key | BOLT11 settlement invoice on SF fee node |
 | POST | `/v1/wallets/onchain` | Key | Register watch-only descriptor |
 | POST | `/v1/wallets/lightning` | Key | Register scoped LN credentials |
 | GET | `/v1/dashboard/metrics` | — | Org-scoped metrics |
@@ -189,7 +191,7 @@ type PaymentStatus =
 ```
 
 Frozen fee types: `CUSTOMER_PAYS` | `MERCHANT_PAYS`  
-Frozen LN fee strategies: `TWO_STEP_CUSTOMER` | `MERCHANT_PAID_PERIODIC`  
+Frozen LN fee strategies: `MERCHANT_PAID_PERIODIC` | `CUSTOMER_DUAL_INVOICE` (alias: `TWO_STEP_CUSTOMER`)  
 Frozen rails: `ONCHAIN` | `LIGHTNING` | `AUTO`
 
 ---

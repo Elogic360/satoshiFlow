@@ -23,12 +23,23 @@ export {
   type WatchBitcoinAttempt,
   type WatchPaymentRecord,
 } from './onchain/confirmation-watcher.js';
+export {
+  createLightningSettlementWorker,
+  processLightningWatchJob,
+  LIGHTNING_WATCH_QUEUE,
+  type LightningSettlementWatcherDeps,
+  type LightningWatchAttempt,
+  type LightningWatchJobData,
+  type LightningWatchPaymentRecord,
+  type LightningWatchStore,
+} from './lightning/settlement-watcher.js';
 
 import { QUEUE_NAMES } from '@satoshiflow/contracts';
 import { BitcoinRpcClient } from '@satoshiflow/blockchain';
 import { loadConfig } from '@satoshiflow/config';
 import { createWebhookWorker } from './webhook-worker.js';
 import { createOnchainConfirmationWorker } from './onchain/confirmation-watcher.js';
+import { createLightningSettlementWorker } from './lightning/settlement-watcher.js';
 
 export function listWorkerQueues(): readonly string[] {
   return QUEUE_NAMES;
@@ -71,6 +82,15 @@ export async function main(): Promise<void> {
     console.log(`Bitcoin RPC configured at ${config.env.BITCOIN_RPC_URL}`);
     void createOnchainConfirmationWorker;
     void rpc;
+  }
+
+  if (config.env.LND_SATOSHIFLOW_REST_URL || config.env.LND_REST_URL) {
+    console.log(
+      `Lightning watch queue ${QUEUE_NAMES[1]} ready (fee node: ${
+        config.env.LND_SATOSHIFLOW_REST_URL ?? config.env.LND_REST_URL
+      })`,
+    );
+    void createLightningSettlementWorker;
   }
 }
 

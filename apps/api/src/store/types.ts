@@ -89,6 +89,29 @@ export interface PaymentIntentRecord {
   onchainUri: string | null;
   lightningMerchantInvoice: string | null;
   lightningFeeInvoice: string | null;
+  lightningMerchantPaymentHash: string | null;
+  lightningFeePaymentHash: string | null;
+  lightningMerchantNodePubkey: string | null;
+  lightningFeeNodePubkey: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface LightningAttemptRecord {
+  id: string;
+  paymentIntentId: string;
+  paymentRequest: string;
+  paymentHash: string;
+  merchantAmountSats: bigint;
+  merchantSettledAt: Date | null;
+  feePaymentRequest: string | null;
+  feePaymentHash: string | null;
+  feeAmountSats: bigint;
+  feeSettledAt: Date | null;
+  merchantNodePubkey: string;
+  feeNodePubkey: string | null;
+  feeMode: 'MERCHANT_PAID_PERIODIC' | 'CUSTOMER_DUAL_INVOICE';
+  status: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -254,6 +277,12 @@ export interface AppStore {
   ): Promise<PaymentIntentRecord | null>;
 
   createFeeObligation(record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>): Promise<FeeObligationRecord>;
+  getFeeObligation(merchantId: string, id: string): Promise<FeeObligationRecord | null>;
+  getFeeObligationById(id: string): Promise<FeeObligationRecord | null>;
+  updateFeeObligation(
+    id: string,
+    patch: Partial<Omit<FeeObligationRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<FeeObligationRecord | null>;
 
   createBitcoinAttempt(
     record: Omit<BitcoinAttemptRecord, 'createdAt' | 'updatedAt'>,
@@ -264,6 +293,16 @@ export interface AppStore {
     patch: Partial<Omit<BitcoinAttemptRecord, 'id' | 'paymentIntentId' | 'createdAt' | 'updatedAt'>>,
   ): Promise<BitcoinAttemptRecord | null>;
   listWatchableBitcoinAttempts(): Promise<BitcoinAttemptRecord[]>;
+
+  createLightningAttempt(
+    record: Omit<LightningAttemptRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<LightningAttemptRecord>;
+  getLightningAttempt(paymentIntentId: string): Promise<LightningAttemptRecord | null>;
+  updateLightningAttempt(
+    paymentIntentId: string,
+    patch: Partial<Omit<LightningAttemptRecord, 'id' | 'paymentIntentId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<LightningAttemptRecord | null>;
+  listWatchableLightningAttempts(): Promise<LightningAttemptRecord[]>;
 
   createWebhookEndpoint(
     record: Omit<WebhookEndpointRecord, 'id' | 'createdAt' | 'updatedAt'> & { id?: string },

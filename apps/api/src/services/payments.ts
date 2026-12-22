@@ -1,5 +1,6 @@
 import {
   canTransitionPayment,
+  isCustomerDualInvoiceStrategy,
   SatoshiFlowError,
   type PaymentStatus,
 } from '@satoshiflow/contracts';
@@ -13,6 +14,7 @@ import {
   type ExchangeRateService,
 } from './exchange-rate.js';
 import type { BitcoinRailService } from './bitcoin-rail.js';
+import type { LightningRailService } from './lightning-rail.js';
 
 export interface PaymentServiceOptions {
   feeBps: number;
@@ -26,6 +28,7 @@ export class PaymentService {
     private readonly rates: ExchangeRateService,
     private readonly options: PaymentServiceOptions,
     private readonly bitcoinRail: BitcoinRailService | null = null,
+    private readonly lightningRail: LightningRailService | null = null,
   ) {}
 
   async create(merchantId: string, input: CreatePaymentRequest, idempotencyKey: string): Promise<PaymentResponse> {
@@ -76,9 +79,19 @@ export class PaymentService {
 
     const paymentId = createPrefixedId('pay');
 
+    const wantsLightning =
+      input.railPreference === 'LIGHTNING' || input.railPreference === 'AUTO';
+    const lightningPeriodic =
+      wantsLightning &&
+      input.lightningFeeStrategy === 'MERCHANT_PAID_PERIODIC' &&
+      plan.feeSats > 0n;
+
     let feeObligationId: string | null = null;
     let feePaymentStatus = 'PENDING';
-    if (plan.kind === 'MERCHANT_PAID_PERIODIC' && plan.feeSats > 0n) {
+    if (
+      (plan.kind === 'MERCHANT_PAID_PERIODIC' && plan.feeSats > 0n) ||
+      lightningPeriodic
+    ) {
       const obligation = await this.store.createFeeObligation({
         id: createPrefixedId('fob'),
         merchantId,
@@ -133,6 +146,10 @@ export class PaymentService {
       onchainUri: null,
       lightningMerchantInvoice: null,
       lightningFeeInvoice: null,
+      lightningMerchantPaymentHash: null,
+      lightningFeePaymentHash: null,
+      lightningMerchantNodePubkey: null,
+      lightningFeeNodePubkey: null,
     });
 
     if (
@@ -157,6 +174,16 @@ export class PaymentService {
           feeAddress,
           onchainUri,
         })) ?? record;
+    }
+
+    if (
+      this.lightningRail &&
+      (input.railPreference === 'LIGHTNING' || input.railPreference === 'AUTO')
+    ) {
+      const provisioned = await this.lightningRail.provisionLightningInstructions({
+        payment: record,
+      });
+      record = provisioned.payment;
     }
 
     return toPaymentResponse(record);
@@ -260,14 +287,23 @@ export function toPaymentResponse(payment: PaymentIntentRecord): PaymentResponse
         uri: payment.onchainUri,
         fee_obligation_id: payment.feeObligationId,
       },
-      lightning: {
-        merchant_invoice: payment.lightningMerchantInvoice,
-        fee_invoice: payment.lightningFeeInvoice,
-        fee_obligation_id:
-          payment.lightningFeeStrategy === 'MERCHANT_PAID_PERIODIC'
-            ? payment.feeObligationId
-            : null,
-      },
+      lightning: (() => {
+        const dual = isCustomerDualInvoiceStrategy(payment.lightningFeeStrategy);
+        const mode = dual ? 'CUSTOMER_DUAL_INVOICE' : 'MERCHANT_PAID_PERIODIC';
+        return {
+          mode,
+          independent_invoices: (dual ? 2 : 1) as 1 | 2,
+          customer_wallet_payments: (dual ? 2 : 1) as 1 | 2,
+          fake_single_payment_split: false as const,
+          merchant_invoice: payment.lightningMerchantInvoice,
+          merchant_payment_hash: payment.lightningMerchantPaymentHash,
+          merchant_node_pubkey: payment.lightningMerchantNodePubkey,
+          fee_invoice: payment.lightningFeeInvoice,
+          fee_payment_hash: payment.lightningFeePaymentHash,
+          fee_node_pubkey: payment.lightningFeeNodePubkey,
+          fee_obligation_id: dual ? null : payment.feeObligationId,
+        };
+      })(),
     },
     checkout_url: payment.checkoutUrl,
     expires_at: payment.expiresAt?.toISOString() ?? null,

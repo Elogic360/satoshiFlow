@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isCustomerDualInvoiceStrategy,
   isFeeMode,
   isPaymentRail,
   isPaymentStatus,
   isQueueName,
   isWebhookEventType,
+  LIGHTNING_FEE_STRATEGIES,
   PAYMENT_STATUSES,
   QUEUE_NAMES,
   WEBHOOK_EVENT_TYPES,
@@ -23,12 +25,22 @@ describe('@satoshiflow/contracts enums', () => {
     expect(isFeeMode('CUSTOMER_PAYS')).toBe(true);
     expect(isPaymentRail('AUTO')).toBe(true);
     expect(QUEUE_NAMES).toEqual(
-      expect.arrayContaining(['sf.onchain.watch', 'sf.webhooks.deliver']),
+      expect.arrayContaining(['sf.onchain.watch', 'sf.lightning.watch', 'sf.webhooks.deliver']),
     );
     expect(isQueueName('sf.fees.bill')).toBe(true);
     expect(WEBHOOK_EVENT_TYPES).toContain('payment.paid');
     expect(isWebhookEventType('payment.paid')).toBe(true);
     expect(isWebhookEventType('payment.settled')).toBe(false);
+    expect(LIGHTNING_FEE_STRATEGIES).toEqual(
+      expect.arrayContaining([
+        'MERCHANT_PAID_PERIODIC',
+        'CUSTOMER_DUAL_INVOICE',
+        'TWO_STEP_CUSTOMER',
+      ]),
+    );
+    expect(isCustomerDualInvoiceStrategy('CUSTOMER_DUAL_INVOICE')).toBe(true);
+    expect(isCustomerDualInvoiceStrategy('TWO_STEP_CUSTOMER')).toBe(true);
+    expect(isCustomerDualInvoiceStrategy('MERCHANT_PAID_PERIODIC')).toBe(false);
   });
 
   it('allows CREATED → QUOTED and rejects frontend-style CREATED → PAID', () => {

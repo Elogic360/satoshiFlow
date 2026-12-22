@@ -34,4 +34,13 @@ describe('@satoshiflow/validation payments', () => {
   it('rejects missing amount and amountSats', () => {
     expect(() => createPaymentRequestSchema.parse({ currency: 'USD' })).toThrow();
   });
+
+  it('accepts CUSTOMER_DUAL_INVOICE lightning fee strategy', () => {
+    const parsed = createPaymentRequestSchema.parse({
+      amountSats: '100000',
+      railPreference: 'LIGHTNING',
+      lightningFeeStrategy: 'CUSTOMER_DUAL_INVOICE',
+    });
+    expect(parsed.lightningFeeStrategy).toBe('CUSTOMER_DUAL_INVOICE');
+  });
 });
