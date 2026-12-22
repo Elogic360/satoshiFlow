@@ -43,6 +43,18 @@ Legend:
 
 ---
 
+## API & SDK (Phase 7)
+
+| Document | Status |
+| --- | --- |
+| [api/openapi.json](./api/openapi.json) | **Implemented** — OpenAPI 3.1 from live Fastify (`pnpm openapi:generate` / `openapi:check`) |
+| [api/API_REFERENCE.md](./api/API_REFERENCE.md) | **Implemented (doc)** — `/v1` routes matching Phases 3–6 |
+| [api/WEBHOOKS_GUIDE.md](./api/WEBHOOKS_GUIDE.md) | **Implemented (doc)** — HMAC headers, replay window, `constructEvent` |
+| [api/SDK_QUICKSTART.md](./api/SDK_QUICKSTART.md) | **Implemented (doc)** — `@satoshiflow/sdk-js` namespaces & helpers |
+| [`examples/`](../examples/) | **Implemented** — `create-payment.ts`, `webhook-handler.ts` |
+
+---
+
 ## Testing
 
 | Document | Status |

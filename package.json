@@ -21,6 +21,8 @@
     "test:regtest": "bash scripts/regtest/run-harness.sh",
     "test:regtest:proof1": "REGTEST_ENABLED=1 vitest run --project regtest tests/regtest/bitcoin-multi-output.regtest.test.ts",
     "test:regtest:proof2": "REGTEST_ENABLED=1 vitest run --project regtest tests/regtest/lightning-noncustodial.regtest.test.ts",
+    "openapi:generate": "tsx scripts/openapi/generate.ts",
+    "openapi:check": "tsx scripts/openapi/check.ts",
     "compose:config": "docker compose -f docker-compose.yml config >/dev/null && docker compose -f docker-compose.regtest.yml config >/dev/null",
     "regtest:up": "bash scripts/regtest/start.sh",
     "regtest:down": "bash scripts/regtest/reset.sh",
@@ -34,6 +36,7 @@
     "eslint-config-prettier": "^10.1.8",
     "globals": "^16.5.0",
     "prettier": "^3.6.2",
+    "tsx": "^4.20.5",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.48.0",
     "vitest": "^3.2.4"
