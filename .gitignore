@@ -3,5 +3,26 @@ node_modules/
 .factory/
 *.log
 *.pid
+
+# Local env files — keep the checked-in template
 .env
-.env.*
+.env.local
+.env.*.local
+!.env.example
+
+# Secrets & node credentials — never commit
+*.macaroon
+*.rune
+*.pem
+*.key
+admin.macaroon
+invoices.macaroon
+tls.cert
+**/lnd/**/data/
+**/polar/networks/
+
+# IDE / OS
+.DS_Store
+coverage/
+.turbo/
+*.tsbuildinfo

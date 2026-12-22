@@ -1,11 +1,19 @@
 import { BitcoinProvider } from '../packages/blockchain/src/BitcoinProvider';
 
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`Missing required env var ${name} (see .env.example)`);
+  }
+  return value;
+}
+
 async function verify() {
   console.log('Verifying Bitcoin ...');
   const btc = new BitcoinProvider({
-    url: 'http://127.0.0.1:18447/',
-    user: 'polaruser',
-    pass: 'polarpass',
+    url: process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:18443/',
+    user: requireEnv('BITCOIN_RPC_USER'),
+    pass: requireEnv('BITCOIN_RPC_PASSWORD'),
   });
 
   try {
@@ -15,6 +23,8 @@ async function verify() {
     const address = await btc.getNewAddress();
     console.log(`Generated Address: ${address}`);
 
+    // Dev/regtest only: sendToAddress requires a funded hot wallet.
+    // Production SatoshiFlow must use watch-only descriptors (disable_private_keys=true).
     const txid = await btc.sendToAddress(address, 1.5);
     console.log(`Sent 1.5 BTC to ${address}, txid: ${txid}`);
 
@@ -25,6 +35,7 @@ async function verify() {
     console.log(`Transaction confirmations: ${tx.confirmations}`);
   } catch (error) {
     console.error('Bitcoin verification failed:', error);
+    process.exitCode = 1;
   }
 }
 

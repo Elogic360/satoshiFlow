@@ -4,19 +4,36 @@ const fs = require('fs');
 const https = require('https');
 const { Client } = require('pg');
 
-const BASE_URL = 'http://localhost:3000';
-const DB_URL = 'postgresql://satoshiflow:satoshiflow@localhost:5432/satoshiflow';
-const LND_URL = 'https://127.0.0.1:8082';
-const MACAROON_PATH = '/home/elogic360/.polar/networks/2/volumes/lnd/alice/data/chain/bitcoin/regtest/admin.macaroon';
-const BTC_RPC_URL = 'http://127.0.0.1:18447';
-const BTC_AUTH = Buffer.from('polaruser:polarpass').toString('base64');
+const BASE_URL = process.env.PUBLIC_API_BASE_URL || 'http://localhost:3000';
+const DB_URL = process.env.DATABASE_URL;
+const LND_URL = process.env.LND_REST_URL || 'https://127.0.0.1:8080';
+const MACAROON_PATH = process.env.LND_MACAROON_PATH || '';
+const BTC_RPC_URL = process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:18443';
+const BTC_RPC_USER = process.env.BITCOIN_RPC_USER || '';
+const BTC_RPC_PASSWORD = process.env.BITCOIN_RPC_PASSWORD || '';
+const DASHBOARD_URL = process.env.DASHBOARD_BASE_URL || 'http://localhost:5174';
+const CHECKOUT_URL = process.env.CHECKOUT_BASE_URL || 'http://localhost:5157';
+const LND_TLS_REJECT_UNAUTHORIZED = process.env.LND_TLS_REJECT_UNAUTHORIZED !== 'false';
 
-const httpsAgent = new https.Agent({ rejectUnauthorized: false });
-let lndMacaroon = '';
-try {
-  lndMacaroon = fs.readFileSync(MACAROON_PATH).toString('hex');
-} catch (e) {
-  console.error('Cannot load LND macaroon:', e.message);
+function bitcoinAuthHeader() {
+  if (!BTC_RPC_USER || !BTC_RPC_PASSWORD) {
+    throw new Error('BITCOIN_RPC_USER and BITCOIN_RPC_PASSWORD are required (see .env.example)');
+  }
+  return Buffer.from(`${BTC_RPC_USER}:${BTC_RPC_PASSWORD}`).toString('base64');
+}
+
+const httpsAgent = new https.Agent({ rejectUnauthorized: LND_TLS_REJECT_UNAUTHORIZED });
+let lndMacaroon = process.env.LND_MACAROON_HEX || '';
+if (!lndMacaroon && MACAROON_PATH) {
+  try {
+    lndMacaroon = fs.readFileSync(MACAROON_PATH).toString('hex');
+  } catch (e) {
+    console.error('Cannot load LND macaroon from LND_MACAROON_PATH:', e.message);
+  }
+}
+if (!DB_URL) {
+  console.error('DATABASE_URL is required (see .env.example)');
+  process.exit(1);
 }
 
 async function runTests() {
@@ -56,16 +73,16 @@ async function runTests() {
 
   // TEST 3: Merchant Dashboard Frontend
   try {
-    const dashboard = await axios.get('http://localhost:5174/');
-    assert(dashboard.status === 200 && dashboard.data.includes('SatoshiFlow — Merchant Portal & Dashboard'), '3. Merchant Portal Frontend served at :5174');
+    const dashboard = await axios.get(`${DASHBOARD_URL}/`);
+    assert(dashboard.status === 200 && dashboard.data.includes('SatoshiFlow — Merchant Portal & Dashboard'), `3. Merchant Portal Frontend served at ${DASHBOARD_URL}`);
   } catch (e) {
     assert(false, `3. Merchant Portal Frontend - ${e.message}`);
   }
 
-  // TEST 4: Customer Checkout Frontend (Port 5157)
+  // TEST 4: Customer Checkout Frontend
   try {
-    const checkout = await axios.get('http://localhost:5157/');
-    assert(checkout.status === 200 && checkout.data.includes('SatoshiFlow — Customer Checkout Experience'), '4. Customer Checkout Frontend served at :5157');
+    const checkout = await axios.get(`${CHECKOUT_URL}/`);
+    assert(checkout.status === 200 && checkout.data.includes('SatoshiFlow — Customer Checkout Experience'), `4. Customer Checkout Frontend served at ${CHECKOUT_URL}`);
   } catch (e) {
     assert(false, `4. Customer Checkout Frontend - ${e.message}`);
   }
@@ -75,9 +92,9 @@ async function runTests() {
     const btcRes = await axios.post(BTC_RPC_URL, {
       jsonrpc: '1.0', id: 'e2e', method: 'getblockchaininfo', params: []
     }, {
-      headers: { 'Content-Type': 'text/plain', Authorization: `Basic ${BTC_AUTH}` }
+      headers: { 'Content-Type': 'text/plain', Authorization: `Basic ${bitcoinAuthHeader()}` }
     });
-    assert(btcRes.data.result && btcRes.data.result.chain === 'regtest', '5. Bitcoin Core Regtest RPC Connectivity (:18447)');
+    assert(btcRes.data.result && btcRes.data.result.chain === 'regtest', `5. Bitcoin Core Regtest RPC Connectivity (${BTC_RPC_URL})`);
   } catch (e) {
     assert(false, `5. Bitcoin Core Regtest RPC - ${e.message}`);
   }
@@ -100,7 +117,8 @@ async function runTests() {
     const regRes = await axios.post(`${BASE_URL}/v1/merchants/register`, {
       organizationName: 'Hyperion Labs',
       email: `test_merchant_${Date.now()}@satoshiflow.io`,
-      storeName: 'SaaS Storefront'
+      storeName: 'SaaS Storefront',
+      password: process.env.E2E_MERCHANT_PASSWORD || 'local-e2e-only-password'
     });
     merchantData = regRes.data;
     assert(regRes.status === 201 && merchantData.success && merchantData.apiKey.startsWith('sf_test_'), '7. Merchant Onboarding & Registration (Org, User, Store, ApiKey)');

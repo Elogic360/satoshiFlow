@@ -1,5 +1,8 @@
 # SATOSHIFLOW ARCHITECTURE & RESEARCH SYNTHESIS
 
+> **Historical (pre–Phase 0).** This note mixes goals with aspirational topology (Redis workers, watch-only descriptors) that were **not** implemented in the prototype.  
+> Prefer: [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md), [PROJECT_STATUS.md](./PROJECT_STATUS.md), [INTEGRATION_CONTRACTS.md](./INTEGRATION_CONTRACTS.md), [Docs Index](../README.md).
+
 ## 1. Executive Summary & Core Rules
 SatoshiFlow is a non-custodial, high-reliability Bitcoin & Lightning payment platform.
 Core invariants:

@@ -1,11 +1,31 @@
+import * as fs from 'fs';
 import { LightningProvider } from '../packages/blockchain/src/LightningProvider';
+
+/**
+ * Loads LND macaroon from environment only.
+ * Prefer LND_MACAROON_PATH (file) over LND_MACAROON_HEX.
+ * NEVER hardcode macaroon hex in source.
+ */
+function loadMacaroonHex(): string {
+  if (process.env.LND_MACAROON_HEX) {
+    return process.env.LND_MACAROON_HEX;
+  }
+  const macaroonPath = process.env.LND_MACAROON_PATH;
+  if (!macaroonPath) {
+    throw new Error(
+      'Set LND_MACAROON_PATH or LND_MACAROON_HEX (see .env.example). Do not embed macaroons in source.'
+    );
+  }
+  return fs.readFileSync(macaroonPath).toString('hex');
+}
 
 async function verify() {
   console.log('Verifying Lightning ...');
-  const macaroonHex = '0201036c6e6402f801030a10128d571ec2cfe8e306b5bdca9b8003531201301a160a0761646472657373120472656164120577726974651a130a04696e666f120472656164120577726974651a170a08696e766f69636573120472656164120577726974651a210a086d616361726f6f6e120867656e6572617465120472656164120577726974651a160a076d657373616765120472656164120577726974651a170a086f6666636861696e120472656164120577726974651a160a076f6e636861696e120472656164120577726974651a140a057065657273120472656164120577726974651a180a067369676e6572120867656e65726174651204726561640000062088a7b43fac311eecb4257520b651e8c0781fa4d01e822336c3482f825b328f13';
-  
+  const url = process.env.LND_REST_URL || 'https://127.0.0.1:8080';
+  const macaroonHex = loadMacaroonHex();
+
   const ln = new LightningProvider({
-    url: 'https://127.0.0.1:8082',
+    url,
     macaroonHex,
   });
 
@@ -16,12 +36,12 @@ async function verify() {
     const invoice = await ln.createInvoice(1000, 'Test Invoice');
     console.log(`Created Invoice (1000 sats): ${invoice.payment_request}`);
 
-    // Decode invoice just by fetching its status by rHash
     const rHashHex = Buffer.from(invoice.r_hash, 'base64').toString('hex');
     const invDetails = await ln.getInvoice(rHashHex);
     console.log(`Invoice Status: ${invDetails.state}`);
   } catch (error) {
     console.error('Lightning verification failed:', error);
+    process.exitCode = 1;
   }
 }
 

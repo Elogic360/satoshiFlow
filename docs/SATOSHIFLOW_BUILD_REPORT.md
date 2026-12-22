@@ -3,7 +3,7 @@
 ## 1. Environment Verification
 - **OS**: Linux Fedora
 - **Runtime**: Node.js v22.23.1, pnpm v10.32.1
-- **Database**: Native PostgreSQL 18.6 (`postgresql://satoshiflow:satoshiflow@localhost:5432/satoshiflow`)
+- **Database**: Native PostgreSQL 18.6 (credentials via `DATABASE_URL` env — see `.env.example`; do not commit connection strings)
 - **Containers & Blockchain**:
   - Podman runtime
   - Bitcoin Core Regtest (`polar-n2-backend1`): RPC Port `18447`, active block height `229+`
