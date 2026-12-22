@@ -67,6 +67,13 @@ export const envSchema = z
     WEBHOOK_HMAC_SECRET: optionalString,
     SESSION_SECRET: optionalString,
     API_KEY_PEPPER: optionalString,
+    JWT_ACCESS_SECRET: optionalString,
+    JWT_REFRESH_SECRET: optionalString,
+    /** 32-byte hex key for AES-256-GCM (Lightning credential encryption at rest). */
+    DATA_ENCRYPTION_KEY: optionalString,
+    /** Exchange-rate cache staleness TTL in seconds. */
+    EXCHANGE_RATE_STALE_TTL_SECONDS: z.coerce.number().int().positive().default(60),
+    WEBHOOK_REPLAY_WINDOW_SECONDS: z.coerce.number().int().positive().default(300),
 
     OTEL_EXPORTER_OTLP_ENDPOINT: optionalUrl,
     OTEL_SERVICE_NAME: z.string().default('satoshiflow-api'),
@@ -107,6 +114,46 @@ export const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ['SESSION_SECRET'],
         message: 'SESSION_SECRET is required in production/mainnet',
+      });
+    }
+
+    if (isProductionLike && !env.JWT_ACCESS_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_ACCESS_SECRET'],
+        message: 'JWT_ACCESS_SECRET is required in production/mainnet',
+      });
+    }
+
+    if (isProductionLike && !env.API_KEY_PEPPER) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['API_KEY_PEPPER'],
+        message: 'API_KEY_PEPPER is required in production/mainnet',
+      });
+    }
+
+    if (isProductionLike && !env.DATA_ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DATA_ENCRYPTION_KEY'],
+        message: 'DATA_ENCRYPTION_KEY is required in production/mainnet',
+      });
+    }
+
+    if (isProductionLike && !env.BTC_USD_RATE_PROVIDER_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BTC_USD_RATE_PROVIDER_URL'],
+        message: 'Production must use a real FX rate provider URL (no hardcoded fallback)',
+      });
+    }
+
+    if (isProductionLike && env.BTC_USD_RATE_FALLBACK !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BTC_USD_RATE_FALLBACK'],
+        message: 'Hardcoded BTC_USD_RATE_FALLBACK is forbidden in production/mainnet',
       });
     }
 

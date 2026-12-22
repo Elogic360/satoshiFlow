@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { listWorkerQueues } from './index.js';
+import { listWorkerQueues, WEBHOOK_QUEUE } from './index.js';
 
 describe('@satoshiflow/worker', () => {
-  it('exposes frozen BullMQ queue names', () => {
-    expect(listWorkerQueues()).toContain('sf.webhooks.deliver');
+  it('exports frozen queue names including webhook delivery', () => {
+    const queues = listWorkerQueues();
+    expect(queues).toContain('sf.webhooks.deliver');
+    expect(WEBHOOK_QUEUE).toBe('sf.webhooks.deliver');
   });
 });

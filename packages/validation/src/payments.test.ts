@@ -14,6 +14,14 @@ describe('@satoshiflow/validation payments', () => {
     expect(parsed.amount).toBe('100.00');
   });
 
+  it('accepts amountSats without fiat amount', () => {
+    const parsed = createPaymentRequestSchema.parse({
+      amountSats: '100000',
+      feeMode: 'CUSTOMER_PAYS',
+    });
+    expect(parsed.amountSats).toBe('100000');
+  });
+
   it('rejects non-decimal amounts', () => {
     expect(() =>
       createPaymentRequestSchema.parse({
@@ -21,5 +29,9 @@ describe('@satoshiflow/validation payments', () => {
         storeId: '11111111-1111-4111-8111-111111111111',
       }),
     ).toThrow();
+  });
+
+  it('rejects missing amount and amountSats', () => {
+    expect(() => createPaymentRequestSchema.parse({ currency: 'USD' })).toThrow();
   });
 });

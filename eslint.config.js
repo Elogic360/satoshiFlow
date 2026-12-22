@@ -21,7 +21,7 @@ export default tseslint.config(
     ],
   },
   {
-    files: ['apps/api/server.js'],
+    files: ['apps/api/server.cjs', 'apps/api/server.js'],
     rules: {
       'no-empty': 'off',
       'no-unused-vars': 'off',

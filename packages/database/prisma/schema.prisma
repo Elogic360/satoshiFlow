@@ -50,7 +50,9 @@ enum LightningFeeStrategy {
 enum MerchantUserRole {
   OWNER
   ADMIN
-  MEMBER
+  FINANCE
+  DEVELOPER
+  VIEWER
 }
 
 enum OutputScriptType {
@@ -157,7 +159,7 @@ model MerchantUser {
   email        String           @unique
   /// Argon2id password hash — never plaintext
   passwordHash String
-  role         MerchantUserRole @default(MEMBER)
+  role         MerchantUserRole @default(VIEWER)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 

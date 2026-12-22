@@ -1,0 +1,509 @@
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { loadConfig, type AppConfig } from '@satoshiflow/config';
+import { SatoshiFlowError, SimulationDisabledError } from '@satoshiflow/contracts';
+import {
+  createApiKeyRequestSchema,
+  createPaymentRequestSchema,
+  createWebhookEndpointSchema,
+  inviteUserRequestSchema,
+  lightningWalletConfigSchema,
+  listLedgerEntriesQuerySchema,
+  listPaymentsQuerySchema,
+  loginRequestSchema,
+  onchainWalletConfigSchema,
+  refreshTokenRequestSchema,
+  registerMerchantRequestSchema,
+  updateWebhookEndpointSchema,
+} from '@satoshiflow/validation';
+import { encryptAesGcm, hashPassword } from './lib/crypto.js';
+import { sendError } from './errors.js';
+import { getHealthStatus } from './health.js';
+import { authPlugin } from './plugins/auth.js';
+import { idempotencyPlugin, maybeReplayIdempotent } from './plugins/idempotency.js';
+import { ApiKeyService, toPublicApiKey } from './services/api-keys.js';
+import { AuthService } from './services/auth.js';
+import {
+  ExchangeRateService,
+  HttpExchangeRateProvider,
+  MemoryRateCache,
+  MockExchangeRateProvider,
+  type ExchangeRateProvider,
+} from './services/exchange-rate.js';
+import { PaymentService } from './services/payments.js';
+import { WebhookService, type WebhookDeliveryJob } from './services/webhooks.js';
+import { MemoryStore } from './store/memory-store.js';
+import type { AppStore } from './store/types.js';
+import type { Queue } from 'bullmq';
+import { buildOpenApiDocument } from './openapi.js';
+
+export interface BuildAppOptions {
+  store?: AppStore;
+  config?: AppConfig;
+  exchangeRateProvider?: ExchangeRateProvider;
+  webhookQueue?: Queue<WebhookDeliveryJob> | null;
+  logger?: boolean | object;
+}
+
+export interface AppServices {
+  store: AppStore;
+  auth: AuthService;
+  apiKeys: ApiKeyService;
+  payments: PaymentService;
+  webhooks: WebhookService;
+  rates: ExchangeRateService;
+  config: AppConfig;
+}
+
+export async function buildApp(
+  options: BuildAppOptions = {},
+): Promise<FastifyInstance & { services: AppServices }> {
+  const config =
+    options.config ??
+    loadConfig({
+      relaxForTests: true,
+      source: {
+        ...process.env,
+        JWT_ACCESS_SECRET: process.env['JWT_ACCESS_SECRET'] ?? 'test-access-secret-change-me',
+        JWT_REFRESH_SECRET: process.env['JWT_REFRESH_SECRET'] ?? 'test-refresh-secret-change-me',
+        API_KEY_PEPPER: process.env['API_KEY_PEPPER'] ?? 'test-api-key-pepper',
+        DATA_ENCRYPTION_KEY:
+          process.env['DATA_ENCRYPTION_KEY'] ??
+          '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        SESSION_SECRET: process.env['SESSION_SECRET'] ?? 'test-session-secret',
+      },
+    });
+
+  const store = options.store ?? new MemoryStore();
+  const accessSecret = config.env.JWT_ACCESS_SECRET ?? config.env.SESSION_SECRET ?? 'dev-access';
+  const refreshSecret = config.env.JWT_REFRESH_SECRET ?? accessSecret;
+  const pepper = config.env.API_KEY_PEPPER ?? 'dev-pepper';
+  const encryptionKey =
+    config.env.DATA_ENCRYPTION_KEY ??
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+  const auth = new AuthService(store, accessSecret, refreshSecret);
+  const apiKeys = new ApiKeyService(store, pepper);
+
+  const provider =
+    options.exchangeRateProvider ??
+    (config.env.BTC_USD_RATE_PROVIDER_URL
+      ? new HttpExchangeRateProvider(config.env.BTC_USD_RATE_PROVIDER_URL)
+      : new MockExchangeRateProvider());
+
+  if (config.isProduction && provider instanceof MockExchangeRateProvider) {
+    throw new Error('Mock exchange rate provider is forbidden in production/mainnet');
+  }
+
+  const rates = new ExchangeRateService(
+    provider,
+    new MemoryRateCache(),
+    config.env.EXCHANGE_RATE_STALE_TTL_SECONDS,
+  );
+  const payments = new PaymentService(store, rates, {
+    feeBps: config.env.SATOSHIFLOW_FEE_BPS,
+    minOnchainFeeSats: BigInt(config.env.SATOSHIFLOW_MIN_ONCHAIN_FEE_SATS),
+    checkoutBaseUrl: config.env.CHECKOUT_BASE_URL,
+  });
+  const webhooks = new WebhookService(store, options.webhookQueue ?? null);
+
+  const app = Fastify({
+    logger:
+      options.logger === undefined
+        ? {
+            level: config.env.NODE_ENV === 'test' ? 'silent' : 'info',
+            redact: {
+              paths: [
+                'req.headers.authorization',
+                'req.headers["x-api-key"]',
+                'req.headers["idempotency-key"]',
+                'body.password',
+                'body.refreshToken',
+                'body.credentialHex',
+                'body.secret',
+                '*.macaroon',
+                '*.password',
+                '*.apiKey',
+              ],
+              censor: '[Redacted]',
+            },
+          }
+        : options.logger,
+    genReqId: () => `req_${cryptoRandom()}`,
+    requestIdHeader: 'x-request-id',
+  });
+
+  await app.register(helmet, { global: true });
+  await app.register(cors, { origin: true });
+  await app.register(rateLimit, {
+    max: 200,
+    timeWindow: '1 minute',
+  });
+
+  await app.register(authPlugin, { authService: auth, apiKeyService: apiKeys });
+  await app.register(idempotencyPlugin, { store });
+
+  app.setErrorHandler((error, request, reply) => sendError(reply, request, error));
+
+  // --- Health (user Phase 3 paths + contract aliases) ---
+  app.get('/health/live', async () => getHealthStatus());
+  app.get('/health', async () => getHealthStatus());
+  app.get('/health/ready', async (_req, reply) => {
+    const ok = await store.ping();
+    if (!ok) {
+      return reply.status(503).send({ status: 'not_ready', checks: { store: false } });
+    }
+    return { status: 'ready', checks: { store: true } };
+  });
+  app.get('/ready', async (_req, reply) => {
+    const ok = await store.ping();
+    if (!ok) {
+      return reply.status(503).send({ status: 'not_ready' });
+    }
+    return { status: 'ready' };
+  });
+
+  app.get('/openapi.json', async () => buildOpenApiDocument());
+  app.get('/v1/openapi.json', async () => buildOpenApiDocument());
+
+  // --- Auth ---
+  app.post('/v1/merchants/register', async (request, reply) => {
+    const body = registerMerchantRequestSchema.parse(request.body);
+    const result = await auth.register(body);
+    return reply.status(201).send({
+      merchant: {
+        id: result.merchant.id,
+        name: result.merchant.name,
+        slug: result.merchant.slug,
+      },
+      user: {
+        id: result.user.id,
+        email: result.user.email,
+        role: result.user.role,
+      },
+      tokens: result.tokens,
+    });
+  });
+
+  app.post('/v1/auth/login', async (request) => {
+    const body = loginRequestSchema.parse(request.body);
+    const result = await auth.login(body.email, body.password);
+    return {
+      merchant: {
+        id: result.merchant.id,
+        name: result.merchant.name,
+        slug: result.merchant.slug,
+      },
+      user: {
+        id: result.user.id,
+        email: result.user.email,
+        role: result.user.role,
+      },
+      tokens: result.tokens,
+    };
+  });
+
+  app.post('/v1/auth/refresh', async (request) => {
+    const body = refreshTokenRequestSchema.parse(request.body);
+    return auth.refresh(body.refreshToken);
+  });
+
+  app.post('/v1/users', {
+    preHandler: [app.authenticate, app.requireScope('wallets:manage')],
+  }, async (request, reply) => {
+    if (request.auth?.role && request.auth.role !== 'OWNER' && request.auth.role !== 'ADMIN') {
+      throw new SatoshiFlowError({
+        code: 'FORBIDDEN',
+        message: 'Only OWNER or ADMIN can invite users',
+      });
+    }
+    const body = inviteUserRequestSchema.parse(request.body);
+    const passwordHash = await hashPassword(body.password);
+    try {
+      const user = await store.createUser({
+        merchantId: request.auth!.merchantId,
+        email: body.email,
+        passwordHash,
+        role: body.role,
+      });
+      return reply.status(201).send({
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      });
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'CONFLICT') {
+        throw new SatoshiFlowError({
+          code: 'CONFLICT',
+          message: error instanceof Error ? error.message : 'Conflict',
+        });
+      }
+      throw error;
+    }
+  });
+
+  // --- API Keys ---
+  app.post('/v1/api-keys', {
+    preHandler: [app.authenticate],
+  }, async (request, reply) => {
+    auth.assertScope(request.auth!, 'wallets:manage');
+    if (request.auth?.role === 'VIEWER' || request.auth?.role === 'FINANCE') {
+      throw new SatoshiFlowError({
+        code: 'FORBIDDEN',
+        message: 'Insufficient role for API key management',
+      });
+    }
+    const body = createApiKeyRequestSchema.parse(request.body);
+    const { record, secret } = await apiKeys.create(request.auth!.merchantId, {
+      scopes: body.scopes,
+      isLive: body.isLive,
+      ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
+    });
+    return reply.status(201).send({ ...toPublicApiKey(record), secret });
+  });
+
+  app.get('/v1/api-keys', {
+    preHandler: [app.authenticate],
+  }, async (request) => {
+    auth.assertScope(request.auth!, 'wallets:manage');
+    const keys = await apiKeys.list(request.auth!.merchantId);
+    return { data: keys.map(toPublicApiKey) };
+  });
+
+  app.delete('/v1/api-keys/:id', {
+    preHandler: [app.authenticate],
+  }, async (request) => {
+    auth.assertScope(request.auth!, 'wallets:manage');
+    const { id } = request.params as { id: string };
+    const revoked = await apiKeys.revoke(request.auth!.merchantId, id);
+    return toPublicApiKey(revoked);
+  });
+
+  // --- Wallets ---
+  app.put('/v1/wallets/onchain', {
+    preHandler: [app.authenticate, app.requireScope('wallets:manage')],
+  }, async (request) => {
+    const body = onchainWalletConfigSchema.parse(request.body);
+    const wallet = await store.upsertWalletConfig(request.auth!.merchantId, {
+      onchainDescriptor: body.descriptor,
+      onchainNetwork: body.network,
+      preferredScriptType: body.preferredScriptType,
+    });
+    return walletPublic(wallet);
+  });
+
+  app.put('/v1/wallets/lightning', {
+    preHandler: [app.authenticate, app.requireScope('wallets:manage')],
+  }, async (request) => {
+    const body = lightningWalletConfigSchema.parse(request.body);
+    const encrypted = encryptAesGcm(body.credentialHex, encryptionKey);
+    const wallet = await store.upsertWalletConfig(request.auth!.merchantId, {
+      lightningNodePubkey: body.nodePubkey,
+      lightningEndpoint: body.endpoint,
+      lightningTlsCertFingerprint: body.tlsCertFingerprint ?? null,
+      lightningSecretRef: encrypted,
+      lightningImplementation: body.implementation,
+    });
+    return walletPublic(wallet);
+  });
+
+  app.get('/v1/wallets', {
+    preHandler: [app.authenticate, app.requireScope('wallets:manage')],
+  }, async (request, reply) => {
+    const wallet = await store.getWalletConfig(request.auth!.merchantId);
+    if (!wallet) {
+      return reply.status(404).send({
+        error: { code: 'NOT_FOUND', message: 'Wallet config not found', request_id: request.id },
+      });
+    }
+    return walletPublic(wallet);
+  });
+
+  // Contract aliases
+  app.post('/v1/wallets/onchain', {
+    preHandler: [app.authenticate, app.requireScope('wallets:manage')],
+  }, async (request) => {
+    const body = onchainWalletConfigSchema.parse(request.body);
+    const wallet = await store.upsertWalletConfig(request.auth!.merchantId, {
+      onchainDescriptor: body.descriptor,
+      onchainNetwork: body.network,
+      preferredScriptType: body.preferredScriptType,
+    });
+    return walletPublic(wallet);
+  });
+
+  app.post('/v1/wallets/lightning', {
+    preHandler: [app.authenticate, app.requireScope('wallets:manage')],
+  }, async (request) => {
+    const body = lightningWalletConfigSchema.parse(request.body);
+    const encrypted = encryptAesGcm(body.credentialHex, encryptionKey);
+    const wallet = await store.upsertWalletConfig(request.auth!.merchantId, {
+      lightningNodePubkey: body.nodePubkey,
+      lightningEndpoint: body.endpoint,
+      lightningTlsCertFingerprint: body.tlsCertFingerprint ?? null,
+      lightningSecretRef: encrypted,
+      lightningImplementation: body.implementation,
+    });
+    return walletPublic(wallet);
+  });
+
+  // --- Payments ---
+  app.post('/v1/payments', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    if (await maybeReplayIdempotent(request, reply)) {
+      return;
+    }
+    const body = createPaymentRequestSchema.parse(request.body);
+    const payment = await payments.create(
+      request.auth!.merchantId,
+      body,
+      request.idempotencyKey!,
+    );
+    return reply.status(201).send(payment);
+  });
+
+  app.get('/v1/payments/:id', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return payments.get(request.auth!.merchantId, id);
+  });
+
+  app.get('/v1/payments', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const query = listPaymentsQuerySchema.parse(request.query);
+    return payments.list(request.auth!.merchantId, {
+      ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+      limit: query.limit,
+      ...(query.status !== undefined ? { status: query.status } : {}),
+    });
+  });
+
+  app.post('/v1/payments/:id/cancel', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return payments.cancel(request.auth!.merchantId, id);
+  });
+
+  // Explicitly reject simulation confirm outside lab
+  app.post('/v1/payments/:id/confirm', async () => {
+    throw new SimulationDisabledError();
+  });
+
+  // --- Ledger ---
+  app.get('/v1/ledger/entries', {
+    preHandler: [app.authenticate, app.requireScope('ledger:read')],
+  }, async (request) => {
+    const query = listLedgerEntriesQuerySchema.parse(request.query);
+    const page = await store.listLedgerEntries(request.auth!.merchantId, {
+      ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+      limit: query.limit,
+    });
+    return {
+      data: page.items.map((entry) => ({
+        id: entry.id,
+        journal_code: entry.journalCode,
+        payment_intent_id: entry.paymentIntentId,
+        description: entry.description,
+        created_at: entry.createdAt.toISOString(),
+        lines: entry.lines.map((line) => ({
+          account_code: line.accountCode,
+          direction: line.direction,
+          amount_sats: line.amountSats.toString(),
+          memo: line.memo,
+        })),
+      })),
+      next_cursor: page.nextCursor,
+    };
+  });
+
+  // --- Webhooks ---
+  app.post('/v1/webhooks', {
+    preHandler: [app.authenticate, app.requireScope('webhooks:manage')],
+  }, async (request, reply) => {
+    const body = createWebhookEndpointSchema.parse(request.body);
+    const endpoint = await webhooks.createEndpoint(request.auth!.merchantId, body);
+    return reply.status(201).send(webhookPublic(endpoint, true));
+  });
+
+  app.post('/v1/webhooks/endpoints', {
+    preHandler: [app.authenticate, app.requireScope('webhooks:manage')],
+  }, async (request, reply) => {
+    const body = createWebhookEndpointSchema.parse(request.body);
+    const endpoint = await webhooks.createEndpoint(request.auth!.merchantId, body);
+    return reply.status(201).send(webhookPublic(endpoint, true));
+  });
+
+  app.get('/v1/webhooks', {
+    preHandler: [app.authenticate, app.requireScope('webhooks:manage')],
+  }, async (request) => {
+    const endpoints = await webhooks.listEndpoints(request.auth!.merchantId);
+    return { data: endpoints.map((e) => webhookPublic(e, false)) };
+  });
+
+  app.patch('/v1/webhooks/:id', {
+    preHandler: [app.authenticate, app.requireScope('webhooks:manage')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    const body = updateWebhookEndpointSchema.parse(request.body);
+    const updated = await webhooks.updateEndpoint(request.auth!.merchantId, id, {
+      ...(body.url !== undefined ? { url: body.url } : {}),
+      ...(body.eventTypes !== undefined ? { eventTypes: body.eventTypes } : {}),
+      ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+    });
+    return webhookPublic(updated, false);
+  });
+
+  app.delete('/v1/webhooks/:id', {
+    preHandler: [app.authenticate, app.requireScope('webhooks:manage')],
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    await webhooks.deleteEndpoint(request.auth!.merchantId, id);
+    return reply.status(204).send();
+  });
+
+  const services: AppServices = { store, auth, apiKeys, payments, webhooks, rates, config };
+  Object.defineProperty(app, 'services', { value: services, enumerable: true });
+  return app as unknown as FastifyInstance & { services: AppServices };
+}
+
+function walletPublic(wallet: Awaited<ReturnType<AppStore['upsertWalletConfig']>>) {
+  return {
+    id: wallet.id,
+    merchantId: wallet.merchantId,
+    onchainDescriptor: wallet.onchainDescriptor,
+    onchainNetwork: wallet.onchainNetwork,
+    preferredScriptType: wallet.preferredScriptType,
+    derivationIndex: wallet.derivationIndex,
+    lightningNodePubkey: wallet.lightningNodePubkey,
+    lightningEndpoint: wallet.lightningEndpoint,
+    lightningTlsCertFingerprint: wallet.lightningTlsCertFingerprint,
+    lightningImplementation: wallet.lightningImplementation,
+    hasLightningCredential: Boolean(wallet.lightningSecretRef),
+    updatedAt: wallet.updatedAt.toISOString(),
+  };
+}
+
+function webhookPublic(
+  endpoint: Awaited<ReturnType<WebhookService['createEndpoint']>>,
+  includeSecret: boolean,
+) {
+  return {
+    id: endpoint.id,
+    url: endpoint.url,
+    eventTypes: endpoint.eventTypes,
+    isActive: endpoint.isActive,
+    ...(includeSecret ? { secret: endpoint.secret } : {}),
+    createdAt: endpoint.createdAt.toISOString(),
+    updatedAt: endpoint.updatedAt.toISOString(),
+  };
+}
+
+function cryptoRandom(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}

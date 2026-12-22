@@ -9,6 +9,7 @@
   "exclude": ["src/**/*.test.ts", "dist", "node_modules"],
   "references": [
     { "path": "../../packages/contracts" },
-    { "path": "../../packages/config" }
+    { "path": "../../packages/config" },
+    { "path": "../../packages/database" }
   ]
 }

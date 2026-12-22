@@ -44,6 +44,11 @@ describe('@satoshiflow/config', () => {
           BITCOIN_NETWORK: 'regtest',
           ALLOW_PAYMENT_SIMULATION: 'true',
           SESSION_SECRET: 'super-secret-session-value',
+          JWT_ACCESS_SECRET: 'jwt-access',
+          API_KEY_PEPPER: 'pepper',
+          DATA_ENCRYPTION_KEY:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+          BTC_USD_RATE_PROVIDER_URL: 'https://rates.example/btc',
           BITCOIN_RPC_PASSWORD: 'real-password',
         },
       }),
@@ -77,10 +82,37 @@ describe('@satoshiflow/config', () => {
         BITCOIN_NETWORK: 'mainnet',
         BITCOIN_RPC_PASSWORD: 'real-password',
         SESSION_SECRET: 'super-secret-session-value',
+        JWT_ACCESS_SECRET: 'jwt-access-secret',
+        JWT_REFRESH_SECRET: 'jwt-refresh-secret',
+        API_KEY_PEPPER: 'api-key-pepper',
+        DATA_ENCRYPTION_KEY:
+          '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        BTC_USD_RATE_PROVIDER_URL: 'https://rates.example/btc-usd',
         LND_MACAROON_PATH: '/run/secrets/invoices.macaroon',
       },
     });
     expect(env.SATOSHIFLOW_ENV).toBe('production');
     expect(env.LND_TLS_REJECT_UNAUTHORIZED).toBe(true);
+  });
+
+  it('forbids hardcoded FX fallback in production', () => {
+    expect(() =>
+      loadEnv({
+        source: {
+          ...baseEnv,
+          SATOSHIFLOW_ENV: 'production',
+          NODE_ENV: 'production',
+          BITCOIN_NETWORK: 'mainnet',
+          BITCOIN_RPC_PASSWORD: 'real-password',
+          SESSION_SECRET: 'super-secret-session-value',
+          JWT_ACCESS_SECRET: 'jwt-access-secret',
+          API_KEY_PEPPER: 'api-key-pepper',
+          DATA_ENCRYPTION_KEY:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+          BTC_USD_RATE_PROVIDER_URL: 'https://rates.example/btc-usd',
+          BTC_USD_RATE_FALLBACK: '60000',
+        },
+      }),
+    ).toThrow(ConfigError);
   });
 });

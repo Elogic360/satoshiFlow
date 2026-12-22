@@ -1,0 +1,254 @@
+import type {
+  FeeMode,
+  LightningFeeStrategy,
+  PaymentRail,
+  PaymentStatus,
+  WebhookEventType,
+} from '@satoshiflow/contracts';
+import type { ApiKeyScope, MerchantUserRole } from '@satoshiflow/validation';
+
+export interface MerchantRecord {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MerchantUserRecord {
+  id: string;
+  merchantId: string;
+  email: string;
+  passwordHash: string;
+  role: MerchantUserRole;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ApiKeyRecord {
+  id: string;
+  merchantId: string;
+  keyHash: string;
+  /** Short lookup prefix including env marker, e.g. sf_test_ab12 */
+  prefix: string;
+  scopes: ApiKeyScope[];
+  isLive: boolean;
+  revokedAt: Date | null;
+  lastUsedAt: Date | null;
+  expiresAt: Date | null;
+  createdAt: Date;
+}
+
+export interface WalletConfigRecord {
+  id: string;
+  merchantId: string;
+  onchainDescriptor: string | null;
+  onchainNetwork: string | null;
+  preferredScriptType: 'P2PKH' | 'P2WPKH' | 'P2WSH' | 'P2TR' | null;
+  derivationIndex: number;
+  lightningNodePubkey: string | null;
+  lightningEndpoint: string | null;
+  lightningTlsCertFingerprint: string | null;
+  /** AES-256-GCM ciphertext ref — never plaintext admin macaroon */
+  lightningSecretRef: string | null;
+  lightningImplementation: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface PaymentIntentRecord {
+  id: string;
+  merchantId: string;
+  status: PaymentStatus;
+  rail: PaymentRail;
+  feeMode: FeeMode;
+  lightningFeeStrategy: LightningFeeStrategy;
+  merchantAmountSats: bigint;
+  feeAmountSats: bigint;
+  totalAmountSats: bigint;
+  feeBps: number;
+  merchantPaymentStatus: string;
+  feePaymentStatus: string;
+  settlementStatus: PaymentStatus;
+  fiatAmountMinor: bigint | null;
+  fiatCurrency: string | null;
+  exchangeRateMinorPerBtc: bigint | null;
+  quoteId: string | null;
+  quoteExpiresAt: Date | null;
+  idempotencyKey: string;
+  externalOrderId: string | null;
+  metadata: Record<string, unknown> | null;
+  checkoutUrl: string | null;
+  expiresAt: Date | null;
+  planKind: 'DUAL_OUTPUT' | 'MERCHANT_PAID_PERIODIC';
+  feeBelowDust: boolean;
+  dustThresholdSats: bigint | null;
+  feeObligationId: string | null;
+  merchantAddress: string | null;
+  feeAddress: string | null;
+  onchainUri: string | null;
+  lightningMerchantInvoice: string | null;
+  lightningFeeInvoice: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FeeObligationRecord {
+  id: string;
+  merchantId: string;
+  paymentIntentId: string | null;
+  amountSats: bigint;
+  status: 'OPEN' | 'INVOICED' | 'PAID' | 'CANCELLED' | 'WRITTEN_OFF';
+  reason:
+    | 'ONCHAIN_FEE_SUB_DUST'
+    | 'ONCHAIN_WALLET_NO_MULTI_OUTPUT'
+    | 'LIGHTNING_MERCHANT_PAID_PERIODIC'
+    | 'MERCHANT_PAYS_POLICY';
+  dueAt: Date | null;
+  paidAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface WebhookEndpointRecord {
+  id: string;
+  merchantId: string;
+  url: string;
+  secret: string;
+  eventTypes: WebhookEventType[];
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface WebhookDeliveryRecord {
+  id: string;
+  webhookEndpointId: string;
+  eventType: WebhookEventType;
+  eventId: string;
+  payload: Record<string, unknown>;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'DEAD_LETTER';
+  statusCode: number | null;
+  attempts: number;
+  nextAttemptAt: Date | null;
+  lastError: string | null;
+  evidenceId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IdempotencyRecord {
+  id: string;
+  scope: string;
+  key: string;
+  requestHash: string;
+  responseJson: unknown;
+  statusCode: number;
+  createdAt: Date;
+  expiresAt: Date | null;
+}
+
+export interface LedgerJournalRecord {
+  id: string;
+  merchantId: string;
+  idempotencyKey: string;
+  paymentIntentId: string | null;
+  journalCode: string;
+  description: string | null;
+  createdAt: Date;
+  lines: Array<{
+    accountCode: string;
+    direction: 'DEBIT' | 'CREDIT';
+    amountSats: bigint;
+    memo: string | null;
+  }>;
+}
+
+export interface AppStore {
+  createMerchant(input: {
+    name: string;
+    slug: string;
+    email: string;
+    passwordHash: string;
+    role?: MerchantUserRole;
+  }): Promise<{ merchant: MerchantRecord; user: MerchantUserRecord }>;
+
+  findUserByEmail(email: string): Promise<MerchantUserRecord | null>;
+  findUserById(id: string): Promise<MerchantUserRecord | null>;
+  findMerchantById(id: string): Promise<MerchantRecord | null>;
+  findMerchantBySlug(slug: string): Promise<MerchantRecord | null>;
+  createUser(input: {
+    merchantId: string;
+    email: string;
+    passwordHash: string;
+    role: MerchantUserRole;
+  }): Promise<MerchantUserRecord>;
+
+  createApiKey(record: Omit<ApiKeyRecord, 'id' | 'createdAt' | 'lastUsedAt' | 'revokedAt'> & {
+    id?: string;
+  }): Promise<ApiKeyRecord>;
+  listApiKeys(merchantId: string): Promise<ApiKeyRecord[]>;
+  findApiKeyByPrefix(prefix: string): Promise<ApiKeyRecord | null>;
+  revokeApiKey(merchantId: string, apiKeyId: string): Promise<ApiKeyRecord | null>;
+  touchApiKey(apiKeyId: string): Promise<void>;
+
+  upsertWalletConfig(
+    merchantId: string,
+    patch: Partial<Omit<WalletConfigRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<WalletConfigRecord>;
+  getWalletConfig(merchantId: string): Promise<WalletConfigRecord | null>;
+
+  createPayment(record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt'>): Promise<PaymentIntentRecord>;
+  getPayment(merchantId: string, paymentId: string): Promise<PaymentIntentRecord | null>;
+  getPaymentByIdempotency(
+    merchantId: string,
+    idempotencyKey: string,
+  ): Promise<PaymentIntentRecord | null>;
+  listPayments(
+    merchantId: string,
+    options: { cursor?: string; limit: number; status?: PaymentStatus },
+  ): Promise<{ items: PaymentIntentRecord[]; nextCursor: string | null }>;
+  updatePaymentStatus(
+    merchantId: string,
+    paymentId: string,
+    status: PaymentStatus,
+  ): Promise<PaymentIntentRecord | null>;
+
+  createFeeObligation(record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>): Promise<FeeObligationRecord>;
+
+  createWebhookEndpoint(
+    record: Omit<WebhookEndpointRecord, 'id' | 'createdAt' | 'updatedAt'> & { id?: string },
+  ): Promise<WebhookEndpointRecord>;
+  listWebhookEndpoints(merchantId: string): Promise<WebhookEndpointRecord[]>;
+  getWebhookEndpoint(merchantId: string, id: string): Promise<WebhookEndpointRecord | null>;
+  updateWebhookEndpoint(
+    merchantId: string,
+    id: string,
+    patch: Partial<Pick<WebhookEndpointRecord, 'url' | 'eventTypes' | 'isActive'>>,
+  ): Promise<WebhookEndpointRecord | null>;
+  deleteWebhookEndpoint(merchantId: string, id: string): Promise<boolean>;
+
+  createWebhookDelivery(
+    record: Omit<WebhookDeliveryRecord, 'id' | 'createdAt' | 'updatedAt'> & { id?: string },
+  ): Promise<WebhookDeliveryRecord>;
+  updateWebhookDelivery(
+    id: string,
+    patch: Partial<
+      Pick<
+        WebhookDeliveryRecord,
+        'status' | 'statusCode' | 'attempts' | 'nextAttemptAt' | 'lastError'
+      >
+    >,
+  ): Promise<WebhookDeliveryRecord | null>;
+
+  getIdempotency(scope: string, key: string): Promise<IdempotencyRecord | null>;
+  putIdempotency(record: Omit<IdempotencyRecord, 'id' | 'createdAt'> & { id?: string }): Promise<IdempotencyRecord>;
+
+  listLedgerEntries(
+    merchantId: string,
+    options: { cursor?: string; limit: number },
+  ): Promise<{ items: LedgerJournalRecord[]; nextCursor: string | null }>;
+  appendLedgerJournal(record: Omit<LedgerJournalRecord, 'id' | 'createdAt'> & { id?: string }): Promise<LedgerJournalRecord>;
+
+  ping(): Promise<boolean>;
+}
