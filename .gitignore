@@ -5,7 +5,9 @@ node_modules/
 *.pid
 dist/
 dist-ts/
+dist-web-ts/
 .regtest-data/
+apps/satoshi-store/.data/
 
 # Local env files — keep the checked-in template
 .env

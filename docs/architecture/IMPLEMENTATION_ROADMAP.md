@@ -185,9 +185,9 @@
 - Honor fee modes and payment states from contracts
 
 ### Acceptance criteria
-- [ ] Store has zero imports from `packages/database` internals / node credentials
-- [ ] End-to-end purchase on regtest via public API
-- [ ] Webhook-driven order fulfillment
+- [x] Store has zero imports from `packages/database` internals / node credentials
+- [x] End-to-end purchase on regtest via public API (gated `RUN_REGTEST_E2E=1`)
+- [x] Webhook-driven order fulfillment
 
 ---
 

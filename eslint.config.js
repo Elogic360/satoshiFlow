@@ -14,6 +14,8 @@ export default tseslint.config(
       'apps/api/public/**',
       'apps/checkout/dist/**',
       'apps/dashboard/dist/**',
+      'apps/satoshi-store/dist/**',
+      'apps/satoshi-store/dist-web-ts/**',
       // Legacy hand-maintained JS duplicates (TypeScript sources are authoritative)
       'packages/blockchain/src/**/*.js',
       'scripts/**/*.js',
@@ -57,7 +59,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/checkout/src/**/*.{ts,tsx}', 'apps/dashboard/src/**/*.{ts,tsx}'],
+    files: [
+      'apps/checkout/src/**/*.{ts,tsx}',
+      'apps/dashboard/src/**/*.{ts,tsx}',
+      'apps/satoshi-store/web/**/*.{ts,tsx}',
+    ],
     languageOptions: {
       globals: {
         ...globals.browser,
@@ -65,7 +71,14 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/checkout/vite.config.ts', 'apps/dashboard/vite.config.ts', 'apps/checkout/vitest.config.ts', 'apps/dashboard/vitest.config.ts'],
+    files: [
+      'apps/checkout/vite.config.ts',
+      'apps/dashboard/vite.config.ts',
+      'apps/checkout/vitest.config.ts',
+      'apps/dashboard/vitest.config.ts',
+      'apps/satoshi-store/vite.config.ts',
+      'apps/satoshi-store/vitest.config.ts',
+    ],
     languageOptions: {
       globals: {
         ...globals.node,

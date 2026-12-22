@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { createStoreClient, SATOSHI_STORE_APP } from './index.js';
+import { SatoshiFlowClient } from '@satoshiflow/sdk-js';
+import { SATOSHI_STORE_APP, loadStoreConfig } from './index.js';
 
 describe('@satoshiflow/satoshi-store', () => {
-  it('creates a public API client only', () => {
+  it('exports the store app marker and loads config', () => {
     expect(SATOSHI_STORE_APP).toBe('@satoshiflow/satoshi-store');
-    expect(createStoreClient('http://localhost:3000', 'sf_test_x')).toBeTruthy();
+    const config = loadStoreConfig({
+      SATOSHIFLOW_API_KEY: 'sf_test_x',
+      SATOSHIFLOW_WEBHOOK_SECRET: 'whsec_x',
+    });
+    expect(config.PORT).toBe(4010);
+    expect(
+      new SatoshiFlowClient({
+        baseUrl: config.SATOSHIFLOW_API_URL,
+        apiKey: config.SATOSHIFLOW_API_KEY,
+        allowMismatchedKey: true,
+      }),
+    ).toBeTruthy();
   });
 });

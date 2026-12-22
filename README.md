@@ -20,7 +20,7 @@ apps/
   worker/           # BullMQ worker scaffold (processors in later phases)
   checkout/         # Static prototype + package scaffold
   dashboard/        # Static prototype + package scaffold
-  satoshi-store/    # Public-API-only storefront scaffold (Phase 9)
+  satoshi-store/    # Phase 9 merchant bookshop (sdk-js + webhooks only)
 packages/
   config/           # Zod env loader (sandbox vs production)
   contracts/        # Payment enums, errors, transitions

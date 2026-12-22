@@ -64,6 +64,12 @@ Legend:
 
 ---
 
+## Satoshi Store (Phase 9)
+
+| Document | Status |
+| --- | --- |
+| [SATOSHI_STORE_GUIDE.md](./SATOSHI_STORE_GUIDE.md) | **Implemented (doc)** — merchant boundary, setup, webhooks, Polar/regtest purchase |
+
 ## Other
 
 | Document | Status |

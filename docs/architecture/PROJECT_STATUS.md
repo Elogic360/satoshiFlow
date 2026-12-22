@@ -34,7 +34,7 @@
 | Auth / API keys enforced | **Not built** | Keys created, not checked |
 | Webhook delivery | **Not built** | Sign helper only |
 | OpenAPI / OpenTelemetry | **Not built** | |
-| Satoshi Store | **Scaffold only** | `apps/satoshi-store` public-API boundary |
+| Satoshi Store | **Phase 9 app** | Independent bookshop via sdk-js + HMAC webhooks only |
 | Tanzania commercial compliance | **Blocked** | See regulatory assessment — legal counsel gate |
 
 ---
