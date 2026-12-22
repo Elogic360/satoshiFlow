@@ -18,6 +18,7 @@ import type {
   CreatePaymentInput,
   CreateReconciliationRunInput,
   CreateWebhookEndpointInput,
+  FeeObligation,
   LightningPaymentDetails,
   ListLedgerEntriesResult,
   ListPaymentsResult,
@@ -30,6 +31,7 @@ import type {
   SettleFeeObligationResult,
   VerifyPsbtInput,
   VerifyPsbtResponse,
+  WebhookDelivery,
   WebhookDeliveryReplayResult,
   WebhookEndpoint,
   WebhookEnvelope,
@@ -153,11 +155,19 @@ export class SatoshiFlowClient {
     return this.webhooks.replayDelivery(id);
   }
 
+  listFeeObligations(): Promise<{ data: FeeObligation[] }> {
+    return this.feeObligations.list();
+  }
+
   createFeeSettleInvoice(
     id: string,
     input?: SettleFeeObligationInput,
   ): Promise<SettleFeeObligationResult> {
     return this.feeObligations.createSettleInvoice(id, input);
+  }
+
+  listWebhookDeliveries(): Promise<{ data: WebhookDelivery[] }> {
+    return this.webhooks.listDeliveries();
   }
 
   listLedgerEntries(options?: {

@@ -35,11 +35,19 @@ export const checkoutEventsPlugin: FastifyPluginAsync<CheckoutEventsPluginOption
     }
 
     reply.hijack();
+    const origin = request.headers.origin;
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
+      ...(origin
+        ? {
+            'Access-Control-Allow-Origin': origin,
+            'Access-Control-Allow-Credentials': 'true',
+            Vary: 'Origin',
+          }
+        : { 'Access-Control-Allow-Origin': '*' }),
     });
 
     const writeEvent = (event: CheckoutStreamEvent) => {

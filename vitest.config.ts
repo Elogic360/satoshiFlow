@@ -11,6 +11,13 @@ export default defineConfig({
             'packages/**/tests/**/*.test.ts',
             'apps/**/src/**/*.test.ts',
           ],
+          exclude: [
+            '**/node_modules/**',
+            '**/dist/**',
+            '**/dist-ts/**',
+            'apps/checkout/**',
+            'apps/dashboard/**',
+          ],
           environment: 'node',
         },
       },

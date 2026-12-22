@@ -349,7 +349,13 @@ export interface PublicCheckoutView {
   status: PaymentStatus;
   rail: PaymentRail;
   orchestration: OrchestrationRail;
+  fee_mode: PaymentIntentRecord['feeMode'];
+  lightning_fee_strategy: PaymentIntentRecord['lightningFeeStrategy'];
+  plan_kind: PaymentIntentRecord['planKind'];
+  fee_bps: number;
+  settlement_status: PaymentStatus;
   expires_at: string | null;
+  return_url: string | null;
   amounts: {
     merchant_sats: string;
     fee_sats: string;
@@ -370,19 +376,40 @@ export interface PublicCheckoutView {
     expected_merchant_sats: string | null;
     expected_fee_sats: string | null;
     pay_to_many: Record<string, unknown> | null;
+    confirmations: number;
+    required_confirmations: number;
+    rbf: boolean;
+    txid: string | null;
+    merchant_vout: number | null;
+    fee_vout: number | null;
+    fee_below_dust: boolean;
+    dust_threshold_sats: string | null;
+    plan_kind: PaymentIntentRecord['planKind'];
     superseded: boolean;
   } | null;
   lightning: {
     status: string | null;
+    mode: 'MERCHANT_PAID_PERIODIC' | 'CUSTOMER_DUAL_INVOICE' | null;
     merchant_invoice: string | null;
     fee_invoice: string | null;
     merchant_payment_hash: string | null;
     fee_payment_hash: string | null;
     merchant_amount_sats: string | null;
     fee_amount_sats: string | null;
+    merchant_node_pubkey: string | null;
+    fee_node_pubkey: string | null;
+    independent_invoices: 1 | 2;
+    fake_single_payment_split: false;
     superseded: boolean;
   } | null;
   fee_obligation_id: string | null;
+  proofs: {
+    bitcoin_txid: string | null;
+    bitcoin_merchant_outpoint: string | null;
+    bitcoin_fee_outpoint: string | null;
+    lightning_merchant_r_hash: string | null;
+    lightning_fee_r_hash: string | null;
+  };
 }
 
 export function toPublicCheckoutView(
@@ -403,12 +430,36 @@ export function toPublicCheckoutView(
   const includeBitcoin = rail === 'ONCHAIN' || rail === 'AUTO';
   const includeLightning = rail === 'LIGHTNING' || rail === 'AUTO';
 
+  const returnUrl =
+    typeof payment.metadata?.['returnUrl'] === 'string'
+      ? payment.metadata['returnUrl']
+      : typeof payment.metadata?.['return_url'] === 'string'
+        ? payment.metadata['return_url']
+        : null;
+
+  const lnMode =
+    attempts.lightning?.feeMode ??
+    (payment.lightningFeeStrategy === 'TWO_STEP_CUSTOMER' ||
+    payment.lightningFeeStrategy === 'CUSTOMER_DUAL_INVOICE'
+      ? 'CUSTOMER_DUAL_INVOICE'
+      : 'MERCHANT_PAID_PERIODIC');
+
+  const txid = attempts.bitcoin?.txid ?? null;
+  const merchantVout = attempts.bitcoin?.merchantVout ?? null;
+  const feeVout = attempts.bitcoin?.feeVout ?? null;
+
   return {
     id: payment.id,
     status: payment.status,
     rail,
     orchestration,
+    fee_mode: payment.feeMode,
+    lightning_fee_strategy: payment.lightningFeeStrategy,
+    plan_kind: payment.planKind,
+    fee_bps: payment.feeBps,
+    settlement_status: payment.settlementStatus,
     expires_at: payment.expiresAt?.toISOString() ?? null,
+    return_url: returnUrl,
     amounts: {
       merchant_sats: payment.merchantAmountSats.toString(),
       fee_sats: payment.feeAmountSats.toString(),
@@ -426,7 +477,7 @@ export function toPublicCheckoutView(
           merchant_address: payment.merchantAddress,
           fee_address: payment.feeAddress,
           uri: payment.onchainUri,
-          uses_multi_output: attempts.bitcoin?.usesMultiOutput ?? false,
+          uses_multi_output: attempts.bitcoin?.usesMultiOutput ?? payment.planKind === 'DUAL_OUTPUT',
           expected_merchant_sats: attempts.bitcoin?.expectedMerchantSats.toString() ?? null,
           expected_fee_sats: attempts.bitcoin?.expectedFeeSats.toString() ?? null,
           pay_to_many:
@@ -434,12 +485,25 @@ export function toPublicCheckoutView(
             typeof attempts.bitcoin.psbtPlanJson === 'object'
               ? (attempts.bitcoin.psbtPlanJson as Record<string, unknown>)
               : null,
+          confirmations: attempts.bitcoin?.confirmations ?? 0,
+          required_confirmations: attempts.bitcoin?.requiredConfirmations ?? 1,
+          rbf: attempts.bitcoin?.rbfFlag ?? false,
+          txid,
+          merchant_vout: merchantVout,
+          fee_vout: feeVout,
+          fee_below_dust: attempts.bitcoin?.feeBelowDust ?? payment.feeBelowDust,
+          dust_threshold_sats:
+            attempts.bitcoin?.dustThresholdSats?.toString() ??
+            payment.dustThresholdSats?.toString() ??
+            null,
+          plan_kind: payment.planKind,
           superseded: attempts.bitcoin?.status === 'SUPERSEDED',
         }
       : null,
     lightning: includeLightning
       ? {
           status: attempts.lightning?.status ?? null,
+          mode: lnMode,
           merchant_invoice: payment.lightningMerchantInvoice,
           fee_invoice: payment.lightningFeeInvoice,
           merchant_payment_hash: payment.lightningMerchantPaymentHash,
@@ -449,10 +513,22 @@ export function toPublicCheckoutView(
             payment.merchantAmountSats.toString(),
           fee_amount_sats:
             attempts.lightning?.feeAmountSats.toString() ?? payment.feeAmountSats.toString(),
+          merchant_node_pubkey: payment.lightningMerchantNodePubkey,
+          fee_node_pubkey: payment.lightningFeeNodePubkey,
+          independent_invoices: lnMode === 'CUSTOMER_DUAL_INVOICE' ? 2 : 1,
+          fake_single_payment_split: false,
           superseded: attempts.lightning?.status === 'SUPERSEDED',
         }
       : null,
     fee_obligation_id: payment.feeObligationId,
+    proofs: {
+      bitcoin_txid: txid,
+      bitcoin_merchant_outpoint:
+        txid !== null && merchantVout !== null ? `${txid}:${merchantVout}` : null,
+      bitcoin_fee_outpoint: txid !== null && feeVout !== null ? `${txid}:${feeVout}` : null,
+      lightning_merchant_r_hash: payment.lightningMerchantPaymentHash,
+      lightning_fee_r_hash: payment.lightningFeePaymentHash,
+    },
   };
 }
 

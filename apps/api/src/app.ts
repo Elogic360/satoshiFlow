@@ -221,7 +221,10 @@ export async function buildApp(
   });
 
   await app.register(helmet, { global: true });
-  await app.register(cors, { origin: true });
+  await app.register(cors, {
+    origin: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
@@ -511,9 +514,9 @@ export async function buildApp(
     };
   });
 
-  app.post('/v1/payments/:id/bitcoin/verify-psbt', {
-    preHandler: [app.authenticate, app.requireScope('payments:write')],
-  }, async (request) => {
+  // Public for hosted checkout (payment id is the checkout token). Authenticated
+  // merchants may also call with payments:write for dashboard tooling.
+  app.post('/v1/payments/:id/bitcoin/verify-psbt', async (request) => {
     const { id } = request.params as { id: string };
     const body = z
       .object({
@@ -521,8 +524,29 @@ export async function buildApp(
         rawTxHex: z.string().min(1).optional(),
       })
       .parse(request.body);
-    const result = await bitcoinRail.verifyAndBroadcastPsbt(
-      request.auth!.merchantId,
+
+    if (request.auth) {
+      auth.assertScope(request.auth, 'payments:write');
+      const result = await bitcoinRail.verifyAndBroadcastPsbt(
+        request.auth.merchantId,
+        id,
+        body.psbt,
+        body.rawTxHex,
+      );
+      return {
+        payment_id: result.payment_id,
+        ok: result.ok,
+        status: result.status,
+        message: result.message,
+        txid: result.txid ?? null,
+        merchant_vout: result.merchantVout,
+        fee_vout: result.feeVout,
+        merchant_sats: result.merchantSats.toString(),
+        fee_sats: result.feeSats.toString(),
+      };
+    }
+
+    const result = await bitcoinRail.verifyAndBroadcastPsbtByPaymentId(
       id,
       body.psbt,
       body.rawTxHex,
@@ -545,6 +569,24 @@ export async function buildApp(
   }, async (request) => {
     const { id } = request.params as { id: string };
     return lightningRail.getLightningDetails(request.auth!.merchantId, id);
+  });
+
+  app.get('/v1/fee-obligations', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const obligations = await store.listFeeObligations(request.auth!.merchantId);
+    return {
+      data: obligations.map((o) => ({
+        id: o.id,
+        payment_intent_id: o.paymentIntentId,
+        amount_sats: o.amountSats.toString(),
+        status: o.status,
+        reason: o.reason,
+        due_at: o.dueAt?.toISOString() ?? null,
+        paid_at: o.paidAt?.toISOString() ?? null,
+        created_at: o.createdAt.toISOString(),
+      })),
+    };
   });
 
   app.post('/v1/fee-obligations/:id/settle-invoice', {
@@ -645,6 +687,26 @@ export async function buildApp(
     const { id } = request.params as { id: string };
     await webhooks.deleteEndpoint(request.auth!.merchantId, id);
     return reply.status(204).send();
+  });
+
+  app.get('/v1/webhooks/deliveries', {
+    preHandler: [app.authenticate, app.requireScope('webhooks:manage')],
+  }, async (request) => {
+    const deliveries = await store.listWebhookDeliveries(request.auth!.merchantId);
+    return {
+      data: deliveries.map((d) => ({
+        id: d.id,
+        webhook_endpoint_id: d.webhookEndpointId,
+        event_type: d.eventType,
+        event_id: d.eventId,
+        status: d.status,
+        status_code: d.statusCode,
+        attempts: d.attempts,
+        next_attempt_at: d.nextAttemptAt?.toISOString() ?? null,
+        last_error: d.lastError,
+        created_at: d.createdAt.toISOString(),
+      })),
+    };
   });
 
   app.post('/v1/webhooks/deliveries/:id/replay', {

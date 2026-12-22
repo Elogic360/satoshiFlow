@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && pnpm --filter @satoshiflow/checkout build && pnpm --filter @satoshiflow/dashboard build",
     "typecheck": "tsc -b --pretty false",
     "clean": "rm -rf packages/*/dist apps/*/dist apps/*/dist-ts **/*.tsbuildinfo",
     "lint": "eslint . --max-warnings=0",
@@ -16,7 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "pnpm run test:unit",
-    "test:unit": "vitest run --project unit",
+    "test:unit": "vitest run --project unit && pnpm --filter @satoshiflow/checkout test && pnpm --filter @satoshiflow/dashboard test",
     "test:integration": "vitest run --project integration",
     "test:regtest": "bash scripts/regtest/run-harness.sh",
     "test:regtest:proof1": "REGTEST_ENABLED=1 vitest run --project regtest tests/regtest/bitcoin-multi-output.regtest.test.ts",

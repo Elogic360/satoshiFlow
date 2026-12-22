@@ -54,6 +54,9 @@ export const paymentResponseSchema = z.object({
   rail: z.enum(PAYMENT_RAILS),
   fee_mode: z.enum(FEE_MODES),
   lightning_fee_strategy: z.enum(LIGHTNING_FEE_STRATEGIES),
+  merchant_payment_status: z.string().optional(),
+  fee_payment_status: z.string().optional(),
+  settlement_status: z.enum(PAYMENT_STATUSES).optional(),
   fee_details: feeDetailsSchema,
   payment_methods: z.object({
     onchain: z
@@ -65,6 +68,11 @@ export const paymentResponseSchema = z.object({
         fee_sats: z.string(),
         uri: z.string().nullable(),
         fee_obligation_id: z.string().nullable(),
+        txid: z.string().nullable().optional(),
+        merchant_vout: z.number().int().nullable().optional(),
+        fee_vout: z.number().int().nullable().optional(),
+        confirmations: z.number().int().nonnegative().optional(),
+        required_confirmations: z.number().int().nonnegative().optional(),
       })
       .nullable(),
     lightning: z

@@ -263,6 +263,45 @@ describe('Fastify API integration (inject)', () => {
     expect(body.payment_methods.onchain.fee_obligation_id).toBeTruthy();
   });
 
+  it('keeps Lightning dual-invoice fees on the customer even when on-chain fee would be sub-dust', async () => {
+    const owner = await registerOwner('ln-dual-merchant');
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/payments',
+      headers: {
+        authorization: `Bearer ${owner.tokens.accessToken}`,
+        'idempotency-key': 'ln-dual-1',
+      },
+      payload: {
+        amountSats: '25000',
+        railPreference: 'LIGHTNING',
+        feeMode: 'CUSTOMER_PAYS',
+        lightningFeeStrategy: 'CUSTOMER_DUAL_INVOICE',
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const body = created.json() as {
+      id: string;
+      fee_payment_status: string;
+      fee_details: { merchant_sats: string; fee_sats: string; total_sats: string };
+    };
+    expect(body.fee_payment_status).toBe('PENDING');
+    expect(BigInt(body.fee_details.total_sats)).toBe(
+      BigInt(body.fee_details.merchant_sats) + BigInt(body.fee_details.fee_sats),
+    );
+
+    const checkout = await app.inject({
+      method: 'GET',
+      url: `/v1/checkout/${body.id}`,
+    });
+    expect(checkout.statusCode).toBe(200);
+    expect(checkout.json()).toMatchObject({
+      lightning_fee_strategy: 'CUSTOMER_DUAL_INVOICE',
+      fee_payment_status: 'PENDING',
+      lightning: { mode: 'CUSTOMER_DUAL_INVOICE', independent_invoices: 2 },
+    });
+  });
+
   it('rejects illegal cancel transitions and disables /confirm', async () => {
     const owner = await registerOwner('cancel-merchant');
     const created = await app.inject({

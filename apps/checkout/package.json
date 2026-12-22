@@ -4,15 +4,28 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "echo \"Static checkout prototype lives in dist/; React rebuild is Phase 7\"",
-    "test": "vitest run --dir src --passWithNoTests"
+    "test": "vitest run --config vitest.config.ts",
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@satoshiflow/sdk-js": "workspace:*"
+    "@satoshiflow/sdk-js": "workspace:*",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "6.6.3",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.3.0",
     "typescript": "^5.9.3",
+    "vite": "^8.4.5",
     "vitest": "^3.2.4"
   }
 }

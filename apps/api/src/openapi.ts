@@ -663,11 +663,11 @@ export function buildOpenApiDocument(): Record<string, unknown> {
       },
       '/v1/payments/{id}/bitcoin/verify-psbt': {
         post: {
-          tags: ['Payments'],
+          tags: ['Payments', 'Checkout'],
           summary:
-            'Verify customer-signed BIP174 PSBT outputs (merchant + fee) then broadcast via bitcoind',
+            'Verify customer-signed BIP174 PSBT outputs (merchant + fee) then broadcast via bitcoind. Public for hosted checkout (payment id token); optional Bearer for merchants.',
           operationId: 'verifyBitcoinPsbt',
-          security: bearerSecurity,
+          security: [],
           parameters: [{ $ref: '#/components/parameters/ResourceId' }],
           requestBody: {
             required: true,
@@ -778,6 +778,34 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               content: {
                 'text/event-stream': {
                   schema: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/fee-obligations': {
+        get: {
+          tags: ['Fee Obligations'],
+          summary: 'List merchant fee obligations (platform fee billing)',
+          operationId: 'listFeeObligations',
+          security: bearerSecurity,
+          responses: {
+            '200': {
+              description: 'Fee obligations',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/FeeObligationPublic' },
+                      },
+                    },
+                    additionalProperties: false,
+                  },
                 },
               },
             },
@@ -957,6 +985,34 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             '404': {
               description: 'Not found',
               content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },
+            },
+          },
+        },
+      },
+      '/v1/webhooks/deliveries': {
+        get: {
+          tags: ['Webhooks'],
+          summary: 'List webhook delivery attempts for the merchant',
+          operationId: 'listWebhookDeliveries',
+          security: bearerSecurity,
+          responses: {
+            '200': {
+              description: 'Delivery log',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/WebhookDeliveryPublic' },
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+              },
             },
           },
         },
@@ -1365,6 +1421,11 @@ export function buildOpenApiDocument(): Record<string, unknown> {
                     fee_sats: { type: 'string' },
                     uri: { type: ['string', 'null'] },
                     fee_obligation_id: { type: ['string', 'null'] },
+                    txid: { type: ['string', 'null'] },
+                    merchant_vout: { type: ['integer', 'null'] },
+                    fee_vout: { type: ['integer', 'null'] },
+                    confirmations: { type: 'integer' },
+                    required_confirmations: { type: 'integer' },
                   },
                   additionalProperties: false,
                 },
@@ -1433,6 +1494,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             rail: enumSchema(PAYMENT_RAILS),
             fee_mode: enumSchema(FEE_MODES),
             lightning_fee_strategy: enumSchema(LIGHTNING_FEE_STRATEGIES),
+            merchant_payment_status: { type: 'string' },
+            fee_payment_status: { type: 'string' },
+            settlement_status: enumSchema(PAYMENT_STATUSES),
             fee_details: { $ref: '#/components/schemas/FeeDetails' },
             payment_methods: { $ref: '#/components/schemas/PaymentMethods' },
             checkout_url: { type: ['string', 'null'], format: 'uri' },
@@ -1603,7 +1667,13 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             'status',
             'rail',
             'orchestration',
+            'fee_mode',
+            'lightning_fee_strategy',
+            'plan_kind',
+            'fee_bps',
+            'settlement_status',
             'expires_at',
+            'return_url',
             'amounts',
             'merchant_payment_status',
             'fee_payment_status',
@@ -1611,13 +1681,20 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             'bitcoin',
             'lightning',
             'fee_obligation_id',
+            'proofs',
           ],
           properties: {
             id: { type: 'string' },
             status: enumSchema(PAYMENT_STATUSES),
             rail: enumSchema(PAYMENT_RAILS),
             orchestration: { type: 'string', enum: ['ONCHAIN', 'LIGHTNING', 'BOTH'] },
+            fee_mode: enumSchema(FEE_MODES),
+            lightning_fee_strategy: enumSchema(LIGHTNING_FEE_STRATEGIES),
+            plan_kind: { type: 'string', enum: ['DUAL_OUTPUT', 'MERCHANT_PAID_PERIODIC'] },
+            fee_bps: { type: 'integer' },
+            settlement_status: enumSchema(PAYMENT_STATUSES),
             expires_at: { type: ['string', 'null'], format: 'date-time' },
+            return_url: { type: ['string', 'null'] },
             amounts: {
               type: 'object',
               properties: {
@@ -1636,6 +1713,82 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             bitcoin: { type: ['object', 'null'], additionalProperties: true },
             lightning: { type: ['object', 'null'], additionalProperties: true },
             fee_obligation_id: { type: ['string', 'null'] },
+            proofs: {
+              type: 'object',
+              required: [
+                'bitcoin_txid',
+                'bitcoin_merchant_outpoint',
+                'bitcoin_fee_outpoint',
+                'lightning_merchant_r_hash',
+                'lightning_fee_r_hash',
+              ],
+              properties: {
+                bitcoin_txid: { type: ['string', 'null'] },
+                bitcoin_merchant_outpoint: { type: ['string', 'null'] },
+                bitcoin_fee_outpoint: { type: ['string', 'null'] },
+                lightning_merchant_r_hash: { type: ['string', 'null'] },
+                lightning_fee_r_hash: { type: ['string', 'null'] },
+              },
+              additionalProperties: false,
+            },
+          },
+          additionalProperties: false,
+        },
+        FeeObligationPublic: {
+          type: 'object',
+          required: [
+            'id',
+            'payment_intent_id',
+            'amount_sats',
+            'status',
+            'reason',
+            'due_at',
+            'paid_at',
+            'created_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            payment_intent_id: { type: ['string', 'null'] },
+            amount_sats: { type: 'string' },
+            status: {
+              type: 'string',
+              enum: ['OPEN', 'INVOICED', 'PAID', 'CANCELLED', 'WRITTEN_OFF'],
+            },
+            reason: { type: 'string' },
+            due_at: { type: ['string', 'null'], format: 'date-time' },
+            paid_at: { type: ['string', 'null'], format: 'date-time' },
+            created_at: { type: 'string', format: 'date-time' },
+          },
+          additionalProperties: false,
+        },
+        WebhookDeliveryPublic: {
+          type: 'object',
+          required: [
+            'id',
+            'webhook_endpoint_id',
+            'event_type',
+            'event_id',
+            'status',
+            'status_code',
+            'attempts',
+            'next_attempt_at',
+            'last_error',
+            'created_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            webhook_endpoint_id: { type: 'string' },
+            event_type: enumSchema(WEBHOOK_EVENT_TYPES),
+            event_id: { type: 'string' },
+            status: {
+              type: 'string',
+              enum: ['PENDING', 'SUCCESS', 'FAILED', 'DEAD_LETTER'],
+            },
+            status_code: { type: ['integer', 'null'] },
+            attempts: { type: 'integer' },
+            next_attempt_at: { type: ['string', 'null'], format: 'date-time' },
+            last_error: { type: ['string', 'null'] },
+            created_at: { type: 'string', format: 'date-time' },
           },
           additionalProperties: false,
         },

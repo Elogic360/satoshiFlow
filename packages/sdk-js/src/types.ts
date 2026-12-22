@@ -47,6 +47,9 @@ export interface PaymentResponse {
   rail: PaymentRail;
   fee_mode: FeeMode;
   lightning_fee_strategy: LightningFeeStrategy;
+  merchant_payment_status?: string;
+  fee_payment_status?: string;
+  settlement_status?: PaymentStatus;
   fee_details: FeeDetails;
   payment_methods: {
     onchain: Record<string, unknown> | null;
@@ -132,7 +135,13 @@ export interface PublicCheckoutView {
   status: PaymentStatus;
   rail: PaymentRail;
   orchestration: 'ONCHAIN' | 'LIGHTNING' | 'BOTH';
+  fee_mode: FeeMode;
+  lightning_fee_strategy: LightningFeeStrategy;
+  plan_kind: 'DUAL_OUTPUT' | 'MERCHANT_PAID_PERIODIC';
+  fee_bps: number;
+  settlement_status: PaymentStatus;
   expires_at: string | null;
+  return_url: string | null;
   amounts: {
     merchant_sats: string;
     fee_sats: string;
@@ -144,9 +153,73 @@ export interface PublicCheckoutView {
   merchant_payment_status: string;
   fee_payment_status: string;
   selected_rail: string | null;
-  bitcoin: Record<string, unknown> | null;
-  lightning: Record<string, unknown> | null;
+  bitcoin: {
+    status: string | null;
+    merchant_address: string | null;
+    fee_address: string | null;
+    uri: string | null;
+    uses_multi_output: boolean;
+    expected_merchant_sats: string | null;
+    expected_fee_sats: string | null;
+    pay_to_many: Record<string, unknown> | null;
+    confirmations: number;
+    required_confirmations: number;
+    rbf: boolean;
+    txid: string | null;
+    merchant_vout: number | null;
+    fee_vout: number | null;
+    fee_below_dust: boolean;
+    dust_threshold_sats: string | null;
+    plan_kind: 'DUAL_OUTPUT' | 'MERCHANT_PAID_PERIODIC';
+    superseded: boolean;
+  } | null;
+  lightning: {
+    status: string | null;
+    mode: 'MERCHANT_PAID_PERIODIC' | 'CUSTOMER_DUAL_INVOICE' | null;
+    merchant_invoice: string | null;
+    fee_invoice: string | null;
+    merchant_payment_hash: string | null;
+    fee_payment_hash: string | null;
+    merchant_amount_sats: string | null;
+    fee_amount_sats: string | null;
+    merchant_node_pubkey: string | null;
+    fee_node_pubkey: string | null;
+    independent_invoices: 1 | 2;
+    fake_single_payment_split: false;
+    superseded: boolean;
+  } | null;
   fee_obligation_id: string | null;
+  proofs: {
+    bitcoin_txid: string | null;
+    bitcoin_merchant_outpoint: string | null;
+    bitcoin_fee_outpoint: string | null;
+    lightning_merchant_r_hash: string | null;
+    lightning_fee_r_hash: string | null;
+  };
+}
+
+export interface FeeObligation {
+  id: string;
+  payment_intent_id: string | null;
+  amount_sats: string;
+  status: 'OPEN' | 'INVOICED' | 'PAID' | 'CANCELLED' | 'WRITTEN_OFF';
+  reason: string;
+  due_at: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  webhook_endpoint_id: string;
+  event_type: WebhookEventType;
+  event_id: string;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'DEAD_LETTER';
+  status_code: number | null;
+  attempts: number;
+  next_attempt_at: string | null;
+  last_error: string | null;
+  created_at: string;
 }
 
 export interface CheckoutStreamEvent {

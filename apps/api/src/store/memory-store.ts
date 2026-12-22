@@ -348,6 +348,12 @@ export class MemoryStore implements AppStore {
     return this.feeObligations.get(id) ?? null;
   }
 
+  async listFeeObligations(merchantId: string): Promise<FeeObligationRecord[]> {
+    return [...this.feeObligations.values()]
+      .filter((o) => o.merchantId === merchantId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
   async updateFeeObligation(
     id: string,
     patch: Partial<Omit<FeeObligationRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
@@ -535,6 +541,15 @@ export class MemoryStore implements AppStore {
     const endpoint = this.webhooks.get(delivery.webhookEndpointId);
     if (!endpoint || endpoint.merchantId !== merchantId) return null;
     return delivery;
+  }
+
+  async listWebhookDeliveries(merchantId: string): Promise<WebhookDeliveryRecord[]> {
+    return [...this.deliveries.values()]
+      .filter((d) => {
+        const endpoint = this.webhooks.get(d.webhookEndpointId);
+        return Boolean(endpoint && endpoint.merchantId === merchantId);
+      })
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   async getIdempotency(scope: string, key: string): Promise<IdempotencyRecord | null> {

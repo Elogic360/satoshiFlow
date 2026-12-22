@@ -12,6 +12,7 @@ import {
 } from '@satoshiflow/blockchain';
 import { SatoshiFlowError } from '@satoshiflow/contracts';
 import type { OutputScriptType } from '@satoshiflow/money';
+import { createPrefixedId } from '@satoshiflow/shared';
 import type { AppStore, BitcoinAttemptRecord, PaymentIntentRecord } from '../store/types.js';
 
 export interface BitcoinRailConfig {
@@ -167,6 +168,29 @@ export class BitcoinRailService {
       },
     });
 
+    let feeObligationId = input.payment.feeObligationId;
+    let feePaymentStatus = input.payment.feePaymentStatus;
+    if (
+      plan.kind === 'MERCHANT_PAID_PERIODIC' &&
+      input.payment.feeAmountSats > 0n &&
+      !feeObligationId
+    ) {
+      const obligation = await this.store.createFeeObligation({
+        id: createPrefixedId('fob'),
+        merchantId: input.payment.merchantId,
+        paymentIntentId: input.payment.id,
+        amountSats: input.payment.feeAmountSats,
+        status: 'OPEN',
+        reason: plan.feeBelowDust ? 'ONCHAIN_FEE_SUB_DUST' : 'ONCHAIN_WALLET_NO_MULTI_OUTPUT',
+        dueAt: null,
+        paidAt: null,
+      });
+      feeObligationId = obligation.id;
+      feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
+    } else if (plan.kind === 'MERCHANT_PAID_PERIODIC' && input.payment.feeAmountSats > 0n) {
+      feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
+    }
+
     const payment = await this.store.patchPayment(input.payment.merchantId, input.payment.id, {
       planKind: plan.kind,
       feeBelowDust: plan.feeBelowDust,
@@ -175,10 +199,8 @@ export class BitcoinRailService {
       feeAddress: plan.feeAddress,
       onchainUri,
       totalAmountSats: plan.totalAmountSats,
-      feePaymentStatus:
-        plan.kind === 'MERCHANT_PAID_PERIODIC' && input.payment.feeAmountSats > 0n
-          ? 'FEE_OBLIGATION_RECORDED'
-          : input.payment.feePaymentStatus,
+      feeObligationId,
+      feePaymentStatus,
     });
 
     return { payment: payment ?? input.payment, attempt, plan };
@@ -217,6 +239,22 @@ export class BitcoinRailService {
       plan,
       export: exportPayToMany(plan),
     };
+  }
+
+  /**
+   * Public hosted-checkout path: verify by payment id alone (token == payment id).
+   * Customers paste a signed PSBT; no API key is required.
+   */
+  async verifyAndBroadcastPsbtByPaymentId(
+    paymentId: string,
+    psbtBase64: string,
+    rawTxHex?: string,
+  ): Promise<PsbtVerifyResult & { txid?: string; payment_id: string }> {
+    const payment = await this.store.getPaymentById(paymentId);
+    if (!payment) {
+      throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Payment not found' });
+    }
+    return this.verifyAndBroadcastPsbt(payment.merchantId, paymentId, psbtBase64, rawTxHex);
   }
 
   async verifyAndBroadcastPsbt(

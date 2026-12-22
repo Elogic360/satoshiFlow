@@ -7,7 +7,12 @@ import {
 import { createPrefixedId } from '@satoshiflow/shared';
 import { planOnChainFeeSplit, type OutputScriptType } from '@satoshiflow/money';
 import type { CreatePaymentRequest, PaymentResponse } from '@satoshiflow/validation';
-import type { AppStore, FeeObligationRecord, PaymentIntentRecord } from '../store/types.js';
+import type {
+  AppStore,
+  BitcoinAttemptRecord,
+  FeeObligationRecord,
+  PaymentIntentRecord,
+} from '../store/types.js';
 import {
   fiatMinorToSats,
   parseFiatAmountToMinor,
@@ -81,6 +86,11 @@ export class PaymentService {
 
     const wantsLightning =
       input.railPreference === 'LIGHTNING' || input.railPreference === 'AUTO';
+    const lightningDualCustomerPays =
+      input.railPreference === 'LIGHTNING' &&
+      input.feeMode === 'CUSTOMER_PAYS' &&
+      isCustomerDualInvoiceStrategy(input.lightningFeeStrategy) &&
+      plan.feeSats > 0n;
     const lightningPeriodic =
       wantsLightning &&
       input.lightningFeeStrategy === 'MERCHANT_PAID_PERIODIC' &&
@@ -89,8 +99,8 @@ export class PaymentService {
     let feeObligationId: string | null = null;
     let feePaymentStatus = 'PENDING';
     if (
-      (plan.kind === 'MERCHANT_PAID_PERIODIC' && plan.feeSats > 0n) ||
-      lightningPeriodic
+      ((plan.kind === 'MERCHANT_PAID_PERIODIC' && plan.feeSats > 0n) || lightningPeriodic) &&
+      !lightningDualCustomerPays
     ) {
       const obligation = await this.store.createFeeObligation({
         id: createPrefixedId('fob'),
@@ -119,7 +129,9 @@ export class PaymentService {
       lightningFeeStrategy: input.lightningFeeStrategy,
       merchantAmountSats: plan.merchantSats,
       feeAmountSats: plan.feeSats,
-      totalAmountSats: plan.totalAmountSats,
+      totalAmountSats: lightningDualCustomerPays
+        ? plan.merchantSats + plan.feeSats
+        : plan.totalAmountSats,
       feeBps: plan.feeBps,
       merchantPaymentStatus: 'PENDING',
       feePaymentStatus,
@@ -194,7 +206,8 @@ export class PaymentService {
     if (!payment) {
       throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Payment not found' });
     }
-    return toPaymentResponse(payment);
+    const bitcoin = await this.store.getBitcoinAttempt(paymentId);
+    return toPaymentResponse(payment, bitcoin);
   }
 
   async list(
@@ -203,7 +216,7 @@ export class PaymentService {
   ): Promise<{ data: PaymentResponse[]; next_cursor: string | null }> {
     const page = await this.store.listPayments(merchantId, options);
     return {
-      data: page.items.map(toPaymentResponse),
+      data: page.items.map((payment) => toPaymentResponse(payment)),
       next_cursor: page.nextCursor,
     };
   }
@@ -258,13 +271,19 @@ function formatSatsAsBtc(sats: bigint): string {
   return frac.length > 0 ? `${whole}.${frac}` : whole.toString();
 }
 
-export function toPaymentResponse(payment: PaymentIntentRecord): PaymentResponse {
+export function toPaymentResponse(
+  payment: PaymentIntentRecord,
+  bitcoin: BitcoinAttemptRecord | null = null,
+): PaymentResponse {
   return {
     id: payment.id,
     status: payment.status,
     rail: payment.rail,
     fee_mode: payment.feeMode,
     lightning_fee_strategy: payment.lightningFeeStrategy,
+    merchant_payment_status: payment.merchantPaymentStatus,
+    fee_payment_status: payment.feePaymentStatus,
+    settlement_status: payment.settlementStatus,
     fee_details: {
       fee_sats: payment.feeAmountSats.toString(),
       merchant_sats: payment.merchantAmountSats.toString(),
@@ -286,6 +305,11 @@ export function toPaymentResponse(payment: PaymentIntentRecord): PaymentResponse
         fee_sats: payment.planKind === 'DUAL_OUTPUT' ? payment.feeAmountSats.toString() : '0',
         uri: payment.onchainUri,
         fee_obligation_id: payment.feeObligationId,
+        txid: bitcoin?.txid ?? null,
+        merchant_vout: bitcoin?.merchantVout ?? null,
+        fee_vout: bitcoin?.feeVout ?? null,
+        confirmations: bitcoin?.confirmations ?? 0,
+        required_confirmations: bitcoin?.requiredConfirmations ?? 0,
       },
       lightning: (() => {
         const dual = isCustomerDualInvoiceStrategy(payment.lightningFeeStrategy);

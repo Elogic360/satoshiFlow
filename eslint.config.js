@@ -57,6 +57,22 @@ export default tseslint.config(
     },
   },
   {
+    files: ['apps/checkout/src/**/*.{ts,tsx}', 'apps/dashboard/src/**/*.{ts,tsx}'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+      },
+    },
+  },
+  {
+    files: ['apps/checkout/vite.config.ts', 'apps/dashboard/vite.config.ts', 'apps/checkout/vitest.config.ts', 'apps/dashboard/vitest.config.ts'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+  {
     files: ['**/*.{js,cjs,mjs}'],
     rules: {
       '@typescript-eslint/no-require-imports': 'off',

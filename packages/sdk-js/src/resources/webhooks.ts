@@ -7,6 +7,7 @@ import {
 } from '../webhooks.js';
 import type {
   CreateWebhookEndpointInput,
+  WebhookDelivery,
   WebhookDeliveryReplayResult,
   WebhookEndpoint,
   WebhookEnvelope,
@@ -36,6 +37,13 @@ export class WebhooksResource {
       method: 'DELETE',
       path: `/v1/webhooks/${encodeURIComponent(id)}`,
       idempotent: false,
+    });
+  }
+
+  async listDeliveries(): Promise<{ data: WebhookDelivery[] }> {
+    return this.http.request<{ data: WebhookDelivery[] }>({
+      method: 'GET',
+      path: '/v1/webhooks/deliveries',
     });
   }
 

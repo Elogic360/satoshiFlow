@@ -4,9 +4,16 @@
     "rootDir": "src",
     "outDir": "dist-ts",
     "composite": true,
-    "lib": ["ES2022", "DOM"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "types": ["vite/client"]
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["dist", "dist-ts", "node_modules"],
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["dist", "dist-ts", "node_modules", "prototype"],
   "references": [{ "path": "../../packages/sdk-js" }]
 }

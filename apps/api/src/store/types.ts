@@ -305,6 +305,7 @@ export interface AppStore {
   createFeeObligation(record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>): Promise<FeeObligationRecord>;
   getFeeObligation(merchantId: string, id: string): Promise<FeeObligationRecord | null>;
   getFeeObligationById(id: string): Promise<FeeObligationRecord | null>;
+  listFeeObligations(merchantId: string): Promise<FeeObligationRecord[]>;
   updateFeeObligation(
     id: string,
     patch: Partial<Omit<FeeObligationRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
@@ -358,6 +359,7 @@ export interface AppStore {
     merchantId: string,
     deliveryId: string,
   ): Promise<WebhookDeliveryRecord | null>;
+  listWebhookDeliveries(merchantId: string): Promise<WebhookDeliveryRecord[]>;
 
   getIdempotency(scope: string, key: string): Promise<IdempotencyRecord | null>;
   putIdempotency(record: Omit<IdempotencyRecord, 'id' | 'createdAt'> & { id?: string }): Promise<IdempotencyRecord>;
