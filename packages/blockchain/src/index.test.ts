@@ -11,7 +11,8 @@ describe('@satoshiflow/blockchain', () => {
     const ln = new LightningProvider({
       url: 'https://127.0.0.1:8080',
       macaroonHex: '00',
-      rejectUnauthorized: false,
+      tlsRejectUnauthorized: false,
+      timeoutMs: 1000,
     });
     expect(btc).toBeInstanceOf(BitcoinProvider);
     expect(ln).toBeInstanceOf(LightningProvider);

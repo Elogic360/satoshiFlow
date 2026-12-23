@@ -139,19 +139,23 @@
       document.getElementById('feeAmount').innerText = `$${(Number(activePayment.customerTotal || 100.50) - Number(activePayment.merchantPrice || 100)).toFixed(2)}`;
       document.getElementById('customerTotal').innerText = `$${Number(activePayment.customerTotal || 100.50).toFixed(2)}`;
       
-      const sats = Math.ceil((Number(activePayment.customerTotal || 100.50) / 60000) * 100000000);
-      document.getElementById('customerSats').innerText = `${sats.toLocaleString()} sats`;
+      const satsFromApi =
+        activePayment.fee_details?.customer_total_satoshis ??
+        activePayment.payment_methods?.bitcoin?.amount_sat ??
+        activePayment.payment_methods?.lightning?.amount_sat;
+      document.getElementById('customerSats').innerText =
+        satsFromApi != null ? `${Number(satsFromApi).toLocaleString()} sats` : '— sats (amount unavailable)';
 
       // Set URI
       let uri = '';
       if (activeMethod === 'lightning') {
-        uri = activePayment.payment_methods?.lightning?.invoice || 'lnbcrt1675u1p4tv3eqpp5...';
+        uri = activePayment.payment_methods?.lightning?.invoice || '';
         document.getElementById('inputLabel').innerText = 'Lightning Invoice';
         document.getElementById('scanInstructions').innerText = 'Scan with any Lightning wallet (Phoenix, Strike, Polar Alice/Bob)';
         document.getElementById('tabLightning').className = 'py-2.5 text-xs font-bold rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 transition flex items-center justify-center space-x-1.5 shadow-sm';
         document.getElementById('tabBitcoin').className = 'py-2.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-900 transition flex items-center justify-center space-x-1.5';
       } else {
-        uri = activePayment.payment_methods?.bitcoin?.address || 'bcrt1qkdx4wq78ts8x6lycf...';
+        uri = activePayment.payment_methods?.bitcoin?.address || '';
         document.getElementById('inputLabel').innerText = 'Bitcoin Regtest Address';
         document.getElementById('scanInstructions').innerText = 'Scan with Bitcoin wallet or pay via bitcoind RPC';
         document.getElementById('tabBitcoin').className = 'py-2.5 text-xs font-bold rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 transition flex items-center justify-center space-x-1.5 shadow-sm';

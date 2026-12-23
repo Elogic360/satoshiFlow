@@ -1,11 +1,20 @@
 import axios from 'axios';
+import * as fs from 'node:fs';
 import * as https from 'node:https';
 
 export interface LightningProviderConfig {
   url: string;
   macaroonHex: string;
-  /** Defaults to true. Lab regtest may set false when using self-signed certs. */
+  /**
+   * Defaults to true. Set false only for isolated local Polar/regtest.
+   * Alias: `rejectUnauthorized` (Phase 1) remains accepted.
+   */
+  tlsRejectUnauthorized?: boolean;
+  /** @deprecated Prefer tlsRejectUnauthorized — kept for Phase 1 callers. */
   rejectUnauthorized?: boolean;
+  /** Optional CA/self-signed LND tls.cert path. */
+  tlsCertPath?: string;
+  timeoutMs?: number;
 }
 
 /**
@@ -16,13 +25,20 @@ export class LightningProvider {
   private readonly url: string;
   private readonly macaroon: string;
   private readonly httpsAgent: https.Agent;
+  private readonly timeoutMs: number;
 
   constructor(config: LightningProviderConfig) {
     this.url = config.url.replace(/\/$/, '');
     this.macaroon = config.macaroonHex;
-    this.httpsAgent = new https.Agent({
-      rejectUnauthorized: config.rejectUnauthorized ?? true,
-    });
+    this.timeoutMs = config.timeoutMs ?? 8000;
+
+    const rejectUnauthorized =
+      config.tlsRejectUnauthorized ?? config.rejectUnauthorized ?? true;
+    const agentOptions: https.AgentOptions = { rejectUnauthorized };
+    if (config.tlsCertPath && fs.existsSync(config.tlsCertPath)) {
+      agentOptions.ca = fs.readFileSync(config.tlsCertPath);
+    }
+    this.httpsAgent = new https.Agent(agentOptions);
   }
 
   private async restCall<T>(method: 'GET' | 'POST', endpoint: string, data?: unknown): Promise<T> {
@@ -30,6 +46,7 @@ export class LightningProvider {
       method,
       url: `${this.url}${endpoint}`,
       data,
+      timeout: this.timeoutMs,
       headers: {
         'Grpc-Metadata-macaroon': this.macaroon,
       },

@@ -52,6 +52,8 @@ pnpm lint
 pnpm test
 ```
 
+The prototype API and lab scripts load `.env` from the repository root automatically (`scripts/load-env.js`).
+
 ### Core infrastructure (Postgres + Valkey)
 
 ```bash
@@ -72,6 +74,8 @@ pnpm regtest:down         # stop; add --wipe via scripts/regtest/reset.sh --wipe
 
 Guides: [docs/testing/REGTEST_GUIDE.md](./docs/testing/REGTEST_GUIDE.md) · [docs/testing/POLAR_SETUP.md](./docs/testing/POLAR_SETUP.md)
 
+Polar lab defaults in the prototype are Bitcoin RPC `:18447` and LND REST `:8082` (override for Compose regtest).
+
 ### Prototype API (lab only)
 
 ```bash
@@ -79,7 +83,7 @@ Guides: [docs/testing/REGTEST_GUIDE.md](./docs/testing/REGTEST_GUIDE.md) · [doc
 node apps/api/server.js
 ```
 
-`POST /v1/payments/:id/confirm` is a **simulation** shortcut — forbidden outside lab builds.
+`POST /v1/payments/:id/confirm` and `POST /v1/webhooks/sign` stay disabled unless `SATOSHIFLOW_ENABLE_LAB_ENDPOINTS=true` and `NODE_ENV` is not `production`.
 
 ## Workspace scripts
 

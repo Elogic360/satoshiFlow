@@ -74,6 +74,10 @@ export const envSchema = z
     ALLOW_PAYMENT_SIMULATION: z
       .preprocess(emptyToUndefined, z.enum(['true', 'false']).optional())
       .transform((v) => v === 'true'),
+    /** Prototype server.js lab routes (`/confirm`, `/webhooks/sign`). */
+    SATOSHIFLOW_ENABLE_LAB_ENDPOINTS: z
+      .preprocess(emptyToUndefined, z.enum(['true', 'false']).optional())
+      .transform((v) => v === 'true'),
   })
   .superRefine((env, ctx) => {
     const isProductionLike = env.SATOSHIFLOW_ENV === 'production' || env.SATOSHIFLOW_ENV === 'mainnet';
@@ -83,6 +87,14 @@ export const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ['ALLOW_PAYMENT_SIMULATION'],
         message: 'ALLOW_PAYMENT_SIMULATION must be false in production/mainnet',
+      });
+    }
+
+    if (isProductionLike && env.SATOSHIFLOW_ENABLE_LAB_ENDPOINTS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['SATOSHIFLOW_ENABLE_LAB_ENDPOINTS'],
+        message: 'SATOSHIFLOW_ENABLE_LAB_ENDPOINTS must be false in production/mainnet',
       });
     }
 
@@ -137,5 +149,9 @@ export function allowPaymentSimulation(env: Env): boolean {
   if (isProductionLike(env)) {
     return false;
   }
-  return env.ALLOW_PAYMENT_SIMULATION || env.SATOSHIFLOW_ENV === 'lab';
+  return (
+    env.ALLOW_PAYMENT_SIMULATION ||
+    env.SATOSHIFLOW_ENABLE_LAB_ENDPOINTS ||
+    env.SATOSHIFLOW_ENV === 'lab'
+  );
 }

@@ -5,25 +5,62 @@ const path = require('path');
 const https = require('https');
 const axios = require('axios');
 const { Client } = require('pg');
+const { loadEnv } = require('../../scripts/load-env');
+
+loadEnv(path.join(__dirname, '..', '..', '.env'));
+
+function parsePositiveNumber(name, raw, fallback) {
+  const value = raw === undefined || raw === '' ? fallback : Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${name} must be a finite number > 0`);
+  }
+  return value;
+}
+
+function parseFeeBps(raw) {
+  const value = raw === undefined || raw === '' ? 50 : Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value >= 10000) {
+    throw new Error('SATOSHIFLOW_FEE_BPS must be an integer in [0, 9999]');
+  }
+  return value;
+}
 
 // --- Configuration from environment (see .env.example) ---
 // SIMULATION SHORTCUT (Phase 0 documented for removal): hardcoded default BTC/USD rate.
-const DEFAULT_BTC_USD_RATE = Number(process.env.BTC_USD_RATE_FALLBACK || 60000);
+const DEFAULT_BTC_USD_RATE = parsePositiveNumber(
+  'BTC_USD_RATE_FALLBACK',
+  process.env.BTC_USD_RATE_FALLBACK,
+  60000
+);
 const PORT = Number(process.env.PORT || 3000);
 const DATABASE_URL = process.env.DATABASE_URL;
-const BITCOIN_RPC_URL = process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:18443';
+// Defaults match this repository's historical Polar lab ports; override for Compose regtest.
+const BITCOIN_RPC_URL = process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:18447';
 const BITCOIN_RPC_USER = process.env.BITCOIN_RPC_USER || '';
 const BITCOIN_RPC_PASSWORD = process.env.BITCOIN_RPC_PASSWORD || '';
-const LND_REST_URL = process.env.LND_REST_URL || 'https://127.0.0.1:8080';
+const LND_REST_URL = process.env.LND_REST_URL || 'https://127.0.0.1:8082';
 const LND_MACAROON_PATH = process.env.LND_MACAROON_PATH || '';
 const LND_MACAROON_HEX = process.env.LND_MACAROON_HEX || '';
+const LND_TLS_CERT_PATH = process.env.LND_TLS_CERT_PATH || '';
 const LND_TLS_REJECT_UNAUTHORIZED = process.env.LND_TLS_REJECT_UNAUTHORIZED !== 'false';
 const WEBHOOK_HMAC_SECRET = process.env.WEBHOOK_HMAC_SECRET || '';
 const CHECKOUT_BASE_URL = process.env.CHECKOUT_BASE_URL || 'http://localhost:5173';
-const FEE_BPS = Number(process.env.SATOSHIFLOW_FEE_BPS || 50);
+const FEE_BPS = parseFeeBps(process.env.SATOSHIFLOW_FEE_BPS);
+const PROVIDER_TIMEOUT_MS = Number(process.env.PROVIDER_TIMEOUT_MS || 8000);
+const LAB_ENDPOINTS_ENABLED =
+  process.env.SATOSHIFLOW_ENABLE_LAB_ENDPOINTS === 'true' &&
+  process.env.NODE_ENV !== 'production';
 
 if (!DATABASE_URL) {
   console.warn('[config] DATABASE_URL is not set. Set it in .env (see .env.example).');
+}
+
+function buildLndHttpsAgent() {
+  const opts = { rejectUnauthorized: LND_TLS_REJECT_UNAUTHORIZED };
+  if (LND_TLS_CERT_PATH && fs.existsSync(LND_TLS_CERT_PATH)) {
+    opts.ca = fs.readFileSync(LND_TLS_CERT_PATH);
+  }
+  return new https.Agent(opts);
 }
 
 // Exact customer-pays-fee math
@@ -69,7 +106,10 @@ async function btcRpc(method, params = []) {
   const res = await axios.post(
     BITCOIN_RPC_URL,
     { jsonrpc: '1.0', id: 'sf-api', method, params },
-    { headers: { 'Content-Type': 'text/plain', Authorization: `Basic ${bitcoinAuthHeader()}` } }
+    {
+      headers: { 'Content-Type': 'text/plain', Authorization: `Basic ${bitcoinAuthHeader()}` },
+      timeout: PROVIDER_TIMEOUT_MS
+    }
   );
   if (res.data.error) throw new Error(JSON.stringify(res.data.error));
   return res.data.result;
@@ -88,7 +128,7 @@ function loadLndMacaroon() {
 }
 
 const lndMacaroon = loadLndMacaroon();
-const httpsAgent = new https.Agent({ rejectUnauthorized: LND_TLS_REJECT_UNAUTHORIZED });
+const httpsAgent = buildLndHttpsAgent();
 
 async function createLndInvoice(amountSat, memo) {
   if (!lndMacaroon) {
@@ -99,7 +139,8 @@ async function createLndInvoice(amountSat, memo) {
     { value: amountSat.toString(), memo },
     {
       headers: { 'Grpc-Metadata-macaroon': lndMacaroon },
-      httpsAgent
+      httpsAgent,
+      timeout: PROVIDER_TIMEOUT_MS
     }
   );
   return {
@@ -135,7 +176,7 @@ async function recordPaymentLedger(db, orgId, paymentId, calc) {
   await db.query(
     `INSERT INTO "LedgerEntry" ("id", "debitAccountId", "creditAccountId", "amount", "amountSat", "referenceId", "description")
      VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [crypto.randomUUID(), receivableAcc.id, feeRevenueAcc.id, calc.fee, calc.feeSat, paymentId, 'SatoshiFlow 0.5% platform fee']
+    [crypto.randomUUID(), receivableAcc.id, feeRevenueAcc.id, calc.fee, calc.feeSat, paymentId, `SatoshiFlow ${calc.rateBps} bps platform fee`]
   );
 }
 
@@ -248,8 +289,8 @@ const server = http.createServer(async (req, res) => {
 
         // Create Default Fee Policy
         await db.query(
-          `INSERT INTO "FeePolicy" ("id", "organizationId", "feeType", "basisPoints", "updatedAt") VALUES ($1, $2, 'CUSTOMER_PAYS', 50, NOW())`,
-          [crypto.randomUUID(), orgId]
+          `INSERT INTO "FeePolicy" ("id", "organizationId", "feeType", "basisPoints", "updatedAt") VALUES ($1, $2, 'CUSTOMER_PAYS', $3, NOW())`,
+          [crypto.randomUUID(), orgId, FEE_BPS]
         );
 
         res.writeHead(201, { 'Content-Type': 'application/json' });
@@ -364,7 +405,12 @@ const server = http.createServer(async (req, res) => {
   // SIMULATION SHORTCUT (Phase 0 documented for removal):
   // POST /v1/payments/:id/confirm forces PAID without blockchain/Lightning proof.
   // Must never ship to production; frontend must not drive CREATED/PAYMENT_READY -> PAID.
+  // Disabled unless SATOSHIFLOW_ENABLE_LAB_ENDPOINTS=true and NODE_ENV !== production.
   if (req.method === 'POST' && url.pathname.startsWith('/v1/payments/') && url.pathname.endsWith('/confirm')) {
+    if (!LAB_ENDPOINTS_ENABLED) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Not Found' }));
+    }
     const paymentId = url.pathname.split('/')[3];
     const db = await getDb();
     try {
@@ -417,17 +463,14 @@ const server = http.createServer(async (req, res) => {
         }
 
         const orderId = crypto.randomUUID();
-        await db.query(
-          `INSERT INTO "Order" ("id", "storeId", "amount", "currency", "status", "updatedAt") VALUES ($1, $2, $3, $4, 'PENDING', NOW())`,
-          [orderId, store.id, feeCalc.customerTotal, currency]
-        );
 
         // SIMULATION SHORTCUTS (Phase 0 documented for removal):
         // - getnewaddress on a hot/Polar wallet (not merchant watch-only descriptor derivation)
         // - single BIP21 destination for full customer_total (no Merchant+Fee dual outputs / PSBT)
         // - single LND invoice to platform node (not merchant node + independent fee invoice)
-        // - fake fallback address/invoice when RPC/LND fail
         // - premature ledger entries at creation time (before settlement proof)
+        // Generate instructions BEFORE persisting Order/Payment so a total provider failure
+        // does not leave an unpayable PAYMENT_READY row.
         let btcAddress = '';
         let btcAddressSource = 'unavailable';
         try {
@@ -453,6 +496,18 @@ const server = http.createServer(async (req, res) => {
           console.warn('Lightning invoice creation failed:', e.message);
         }
 
+        if (!btcAddress && !lightningInvoice) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({
+            error: 'Unable to create payment instructions: Bitcoin RPC and Lightning invoice both failed'
+          }));
+        }
+
+        await db.query(
+          `INSERT INTO "Order" ("id", "storeId", "amount", "currency", "status", "updatedAt") VALUES ($1, $2, $3, $4, 'PENDING', NOW())`,
+          [orderId, store.id, feeCalc.customerTotal, currency]
+        );
+
         const paymentId = 'pay_' + crypto.randomBytes(8).toString('hex');
 
         // Insert Payment record
@@ -474,7 +529,8 @@ const server = http.createServer(async (req, res) => {
             customer_total: feeCalc.customerTotal,
             customer_total_satoshis: feeCalc.customerTotalSat,
             btc_usd_rate_used: feeCalc.btcRate,
-            rate_source: process.env.BTC_USD_RATE_PROVIDER_URL ? 'provider_env' : 'hardcoded_fallback'
+            // Prototype never calls BTC_USD_RATE_PROVIDER_URL; always the fallback rate.
+            rate_source: 'hardcoded_fallback'
           },
           payment_methods: {
             bitcoin: {
@@ -516,8 +572,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Webhook HMAC Signing Verification Endpoint (dev helper)
+  // Webhook HMAC Signing Verification Endpoint (dev helper).
+  // Disabled unless SATOSHIFLOW_ENABLE_LAB_ENDPOINTS=true and NODE_ENV !== production.
   if (req.method === 'POST' && url.pathname === '/v1/webhooks/sign') {
+    if (!LAB_ENDPOINTS_ENABLED) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Not Found' }));
+    }
     let body = '';
     req.on('data', chunk => body += chunk.toString());
     req.on('end', () => {
@@ -525,11 +586,11 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ error: 'WEBHOOK_HMAC_SECRET is not configured' }));
       }
-      const payload = JSON.parse(body || '{}');
+      // Sign the exact raw request body bytes (receivers verify the raw body).
       const timestamp = Math.floor(Date.now() / 1000).toString();
       const signature = crypto
         .createHmac('sha256', WEBHOOK_HMAC_SECRET)
-        .update(`${timestamp}.${JSON.stringify(payload)}`)
+        .update(`${timestamp}.${body}`)
         .digest('hex');
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({

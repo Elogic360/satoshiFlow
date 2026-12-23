@@ -1,6 +1,10 @@
 'use strict';
 
+const path = require('path');
+const { loadEnv } = require('./load-env');
 const { BitcoinProvider } = require('../packages/blockchain/src/BitcoinProvider');
+
+loadEnv(path.join(__dirname, '..', '.env'));
 
 function requireEnv(name) {
   const value = process.env[name];
@@ -13,7 +17,7 @@ function requireEnv(name) {
 async function verify() {
   console.log('Verifying Bitcoin ...');
   const btc = new BitcoinProvider({
-    url: process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:18443/',
+    url: process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:18447/',
     user: requireEnv('BITCOIN_RPC_USER'),
     pass: requireEnv('BITCOIN_RPC_PASSWORD'),
   });
