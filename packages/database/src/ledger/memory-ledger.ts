@@ -46,6 +46,21 @@ export class MemoryLedger {
     return [...this.journalsById.values()];
   }
 
+  private writeChain: Promise<void> = Promise.resolve();
+
+  /**
+   * Async entry point for concurrent callers. Serializes posts so two overlapping
+   * first writes with the same idempotency key cannot both observe a miss.
+   */
+  async postJournalEntryAsync(input: PostJournalInput): Promise<PostJournalResult> {
+    const run = this.writeChain.then(() => this.postJournalEntry(input));
+    this.writeChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   postJournalEntry(input: PostJournalInput): PostJournalResult {
     const existingId = this.journalsByIdempotency.get(input.idempotencyKey);
     if (existingId !== undefined) {

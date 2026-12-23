@@ -49,6 +49,7 @@ export class MemoryStore implements AppStore {
   readonly lightningAttempts = new Map<string, LightningAttemptRecord>();
   readonly webhooks = new Map<string, WebhookEndpointRecord>();
   readonly deliveries = new Map<string, WebhookDeliveryRecord>();
+  private readonly exclusiveTails = new Map<string, Promise<void>>();
   readonly idempotency = new Map<string, IdempotencyRecord>();
   readonly ledger = new Map<string, LedgerJournalRecord>();
   readonly outbox = new Map<string, OutboxEventStoreRecord>();
@@ -329,10 +330,17 @@ export class MemoryStore implements AppStore {
   }
 
   async createFeeObligation(
-    record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>,
+    record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt' | 'settlementPaymentHash'> & {
+      settlementPaymentHash?: string | null;
+    },
   ): Promise<FeeObligationRecord> {
     const now = new Date();
-    const created: FeeObligationRecord = { ...record, createdAt: now, updatedAt: now };
+    const created: FeeObligationRecord = {
+      ...record,
+      settlementPaymentHash: record.settlementPaymentHash ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.feeObligations.set(created.id, created);
     return created;
   }
@@ -556,6 +564,16 @@ export class MemoryStore implements AppStore {
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
+  async countPendingWebhookDeliveries(): Promise<number> {
+    let pending = 0;
+    for (const delivery of this.deliveries.values()) {
+      if (delivery.status === 'PENDING' || delivery.status === 'FAILED') {
+        pending += 1;
+      }
+    }
+    return pending;
+  }
+
   async getIdempotency(scope: string, key: string): Promise<IdempotencyRecord | null> {
     return this.idempotency.get(`${scope}:${key}`) ?? null;
   }
@@ -563,6 +581,11 @@ export class MemoryStore implements AppStore {
   async putIdempotency(
     record: Omit<IdempotencyRecord, 'id' | 'createdAt'> & { id?: string },
   ): Promise<IdempotencyRecord> {
+    const mapKey = `${record.scope}:${record.key}`;
+    const existing = this.idempotency.get(mapKey);
+    if (existing) {
+      return existing;
+    }
     const created: IdempotencyRecord = {
       id: record.id ?? createPrefixedId('idem'),
       scope: record.scope,
@@ -573,8 +596,27 @@ export class MemoryStore implements AppStore {
       createdAt: new Date(),
       expiresAt: record.expiresAt,
     };
-    this.idempotency.set(`${record.scope}:${record.key}`, created);
+    this.idempotency.set(mapKey, created);
     return created;
+  }
+
+  async runExclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.exclusiveTails.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => gate);
+    this.exclusiveTails.set(key, tail);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.exclusiveTails.get(key) === tail) {
+        this.exclusiveTails.delete(key);
+      }
+    }
   }
 
   async listLedgerEntries(

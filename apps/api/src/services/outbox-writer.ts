@@ -1,5 +1,5 @@
 import { SatoshiFlowError, type WebhookEventType } from '@satoshiflow/contracts';
-import { generateRequestId, metrics } from '@satoshiflow/observability';
+import { generateRequestId, getCorrelationId, metrics } from '@satoshiflow/observability';
 import { createPrefixedId } from '@satoshiflow/shared';
 import type { Queue } from 'bullmq';
 import type { AppStore, OutboxEventStoreRecord, WebhookDeliveryRecord } from '../store/types.js';
@@ -27,6 +27,7 @@ export class OutboxWriter {
     input: EnqueueWebhookOutboxInput,
   ): Promise<{ outbox: OutboxEventStoreRecord; deliveries: WebhookDeliveryRecord[] }> {
     const idempotencyKey = `${input.paymentId}:${input.eventType}:${input.evidenceId}`;
+    const correlationId = getCorrelationId() ?? generateRequestId();
     const outboxResult = await this.store.enqueueOutboxEvent({
       aggregateType: 'payment',
       aggregateId: input.paymentId,
@@ -34,6 +35,7 @@ export class OutboxWriter {
       payload: {
         ...input.payload,
         merchant_id: input.merchantId,
+        correlation_id: correlationId,
       },
       idempotencyKey,
     });
@@ -79,7 +81,7 @@ export class OutboxWriter {
             eventType: input.eventType,
             rawBody: JSON.stringify(input.payload),
             attempt: 1,
-            correlationId: generateRequestId('wh'),
+            correlationId,
           },
           {
             jobId: delivery.id,
@@ -92,7 +94,7 @@ export class OutboxWriter {
       }
     }
 
-    metrics.setOutboxLag(deliveries.filter((d) => d.status === 'PENDING').length);
+    metrics.setOutboxLag(await this.store.countPendingWebhookDeliveries());
     return { outbox: outboxResult.event, deliveries };
   }
 
@@ -137,6 +139,10 @@ export class OutboxWriter {
           eventType: updated.eventType,
           rawBody: JSON.stringify(updated.payload),
           attempt: updated.attempts + 1,
+          correlationId:
+            typeof updated.payload['correlation_id'] === 'string'
+              ? updated.payload['correlation_id']
+              : (getCorrelationId() ?? generateRequestId()),
         },
         {
           jobId: `${updated.id}:replay:${Date.now()}`,
@@ -148,6 +154,7 @@ export class OutboxWriter {
       );
     }
 
+    metrics.setOutboxLag(await this.store.countPendingWebhookDeliveries());
     return updated;
   }
 }

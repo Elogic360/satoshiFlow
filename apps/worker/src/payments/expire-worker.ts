@@ -15,6 +15,7 @@ export interface ExpirePaymentRecord {
   merchantId: string;
   status: PaymentStatus;
   expiresAt: Date | null;
+  rail?: 'ONCHAIN' | 'LIGHTNING' | 'AUTO' | 'BITCOIN' | 'BOTH';
 }
 
 export interface ExpirePaymentsStore {
@@ -125,11 +126,19 @@ export async function processExpirePaymentsJob(
     if (deps.onExpired) {
       await deps.onExpired(updated);
     }
-    metrics.recordPaymentIntent('expired', 'AUTO');
+    metrics.recordPaymentIntent('expired', expiryRailLabel(updated.rail ?? payment.rail));
     expired.push(payment.id);
   }
 
   return { expired, skipped };
+}
+
+function expiryRailLabel(
+  rail: ExpirePaymentRecord['rail'],
+): 'ONCHAIN' | 'LIGHTNING' | 'AUTO' {
+  if (rail === 'ONCHAIN' || rail === 'BITCOIN') return 'ONCHAIN';
+  if (rail === 'LIGHTNING') return 'LIGHTNING';
+  return 'AUTO';
 }
 
 export function createExpirePaymentsWorker(options: {

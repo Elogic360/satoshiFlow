@@ -91,10 +91,34 @@ describe('@satoshiflow/config', () => {
           '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
         BTC_USD_RATE_PROVIDER_URL: 'https://rates.example/btc-usd',
         LND_MACAROON_PATH: '/run/secrets/invoices.macaroon',
+        METRICS_SCRAPE_TOKEN: 'metrics-scrape-token',
       },
     });
     expect(env.SATOSHIFLOW_ENV).toBe('production');
     expect(env.LND_TLS_REJECT_UNAUTHORIZED).toBe(true);
+  });
+
+  it('rejects a production CORS list with no valid origins', () => {
+    expect(() =>
+      loadEnv({
+        source: {
+          ...baseEnv,
+          SATOSHIFLOW_ENV: 'production',
+          NODE_ENV: 'production',
+          BITCOIN_NETWORK: 'mainnet',
+          BITCOIN_RPC_PASSWORD: 'real-password',
+          CORS_ALLOWED_ORIGINS: ',',
+          SESSION_SECRET: 'super-secret-session-value',
+          JWT_ACCESS_SECRET: 'jwt-access-secret',
+          JWT_REFRESH_SECRET: 'jwt-refresh-secret',
+          API_KEY_PEPPER: 'api-key-pepper',
+          DATA_ENCRYPTION_KEY:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+          BTC_USD_RATE_PROVIDER_URL: 'https://rates.example/btc-usd',
+          METRICS_SCRAPE_TOKEN: 'metrics-scrape-token',
+        },
+      }),
+    ).toThrow(ConfigError);
   });
 
   it('forbids hardcoded FX fallback in production', () => {

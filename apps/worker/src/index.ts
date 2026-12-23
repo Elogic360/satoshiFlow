@@ -12,6 +12,7 @@ export {
   signWebhookPayload,
   verifyWebhookSignature,
 } from './webhook-signing.js';
+export { startWorkerMetricsServer } from './metrics-server.js';
 export {
   createOnchainConfirmationWorker,
   processOnchainWatchJob,
@@ -52,25 +53,45 @@ export {
 } from './payments/expire-worker.js';
 
 import { QUEUE_NAMES } from '@satoshiflow/contracts';
-import { BitcoinRpcClient } from '@satoshiflow/blockchain';
 import { loadConfig } from '@satoshiflow/config';
+import type { Worker } from 'bullmq';
 import { createWebhookWorker } from './webhook-worker.js';
-import { createOnchainConfirmationWorker } from './onchain/confirmation-watcher.js';
-import { createLightningSettlementWorker } from './lightning/settlement-watcher.js';
-import { createOutboxRelayWorker } from './outbox/relay-worker.js';
-import { createExpirePaymentsWorker } from './payments/expire-worker.js';
+import {
+  createOnchainConfirmationWorker,
+  type ConfirmationWatcherDeps,
+} from './onchain/confirmation-watcher.js';
+import {
+  createLightningSettlementWorker,
+  type LightningSettlementWatcherDeps,
+} from './lightning/settlement-watcher.js';
+import { createOutboxRelayWorker, type OutboxRelayDeps } from './outbox/relay-worker.js';
+import { createExpirePaymentsWorker, type ExpirePaymentsDeps } from './payments/expire-worker.js';
+import { startWorkerMetricsServer } from './metrics-server.js';
 
 export function listWorkerQueues(): readonly string[] {
   return QUEUE_NAMES;
 }
 
-export async function main(): Promise<void> {
-  const config = loadConfig({ relaxForTests: process.env['NODE_ENV'] === 'test' });
-  console.log(`SatoshiFlow worker starting. Queues: ${QUEUE_NAMES.join(', ')}`);
-  console.log(`Redis: ${config.env.REDIS_URL}`);
+export interface WorkerRuntimeStores {
+  onchain?: ConfirmationWatcherDeps;
+  lightning?: LightningSettlementWatcherDeps;
+  outbox?: OutboxRelayDeps;
+  expire?: ExpirePaymentsDeps;
+}
+
+/**
+ * Start queue consumers that have the stores they need.
+ * Webhook delivery does not need a payment store (job payload is self-contained).
+ */
+export function startWorkerRuntime(options: {
+  redisUrl: string;
+  stores?: WorkerRuntimeStores;
+}): Worker[] {
+  const connection = { url: options.redisUrl };
+  const workers: Worker[] = [];
 
   const webhookWorker = createWebhookWorker({
-    connection: { url: config.env.REDIS_URL },
+    connection,
     auditWriter: async (audit) => {
       console.log(
         JSON.stringify({
@@ -80,42 +101,48 @@ export async function main(): Promise<void> {
       );
     },
   });
-
   webhookWorker.on('completed', (job) => {
     console.log(`Webhook delivery ${job.id} completed`);
   });
   webhookWorker.on('failed', (job, error) => {
     console.error(`Webhook delivery ${job?.id} failed: ${error.message}`);
   });
+  workers.push(webhookWorker);
 
-  if (config.env.BITCOIN_RPC_PASSWORD !== 'CHANGE_ME') {
-    const rpc = new BitcoinRpcClient({
-      url: config.env.BITCOIN_RPC_URL,
-      user: config.env.BITCOIN_RPC_USER,
-      password: config.env.BITCOIN_RPC_PASSWORD,
-      wallet: config.env.BITCOIN_WATCH_WALLET_NAME,
-    });
-
-    // Production wiring injects a Postgres-backed OnchainWatchStore.
-    // Here we log that the on-chain watcher queue is ready for jobs.
-    console.log(`Bitcoin RPC configured at ${config.env.BITCOIN_RPC_URL}`);
-    void createOnchainConfirmationWorker;
-    void rpc;
+  if (options.stores?.onchain) {
+    workers.push(createOnchainConfirmationWorker({ connection, deps: options.stores.onchain }));
   }
-
-  if (config.env.LND_SATOSHIFLOW_REST_URL || config.env.LND_REST_URL) {
-    console.log(
-      `Lightning watch queue ${QUEUE_NAMES[1]} ready (fee node: ${
-        config.env.LND_SATOSHIFLOW_REST_URL ?? config.env.LND_REST_URL
-      })`,
+  if (options.stores?.lightning) {
+    workers.push(
+      createLightningSettlementWorker({ connection, deps: options.stores.lightning }),
     );
-    void createLightningSettlementWorker;
+  }
+  if (options.stores?.outbox) {
+    workers.push(createOutboxRelayWorker({ connection, deps: options.stores.outbox }));
+  }
+  if (options.stores?.expire) {
+    workers.push(createExpirePaymentsWorker({ connection, deps: options.stores.expire }));
   }
 
-  console.log(`Outbox relay queue ${QUEUE_NAMES[5]} ready`);
-  void createOutboxRelayWorker;
-  console.log(`Payments expire queue ${QUEUE_NAMES[4]} ready`);
-  void createExpirePaymentsWorker;
+  return workers;
+}
+
+export async function main(): Promise<void> {
+  const config = loadConfig({ relaxForTests: process.env['NODE_ENV'] === 'test' });
+  const metricsPort = Number(process.env['WORKER_METRICS_PORT'] ?? 9464);
+  console.log(`SatoshiFlow worker starting. Queues: ${QUEUE_NAMES.join(', ')}`);
+  console.log(`Redis: ${config.env.REDIS_URL}`);
+
+  startWorkerMetricsServer(metricsPort);
+  console.log(`Worker metrics listening on :${metricsPort}/metrics`);
+
+  const workers = startWorkerRuntime({ redisUrl: config.env.REDIS_URL });
+  const started = ['sf.webhooks.deliver'];
+  console.log(`Consuming queues: ${started.join(', ')}`);
+  console.log(
+    'On-chain, Lightning, outbox, and expiry consumers start when startWorkerRuntime is given the matching stores.',
+  );
+  void workers;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

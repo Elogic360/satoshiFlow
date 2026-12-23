@@ -135,6 +135,8 @@ export interface FeeObligationRecord {
     | 'MERCHANT_PAYS_POLICY';
   dueAt: Date | null;
   paidAt: Date | null;
+  /** Lightning payment hash of the fee-obligation settlement invoice, when issued. */
+  settlementPaymentHash: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -302,7 +304,11 @@ export interface AppStore {
     >,
   ): Promise<PaymentIntentRecord | null>;
 
-  createFeeObligation(record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>): Promise<FeeObligationRecord>;
+  createFeeObligation(
+    record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt' | 'settlementPaymentHash'> & {
+      settlementPaymentHash?: string | null;
+    },
+  ): Promise<FeeObligationRecord>;
   getFeeObligation(merchantId: string, id: string): Promise<FeeObligationRecord | null>;
   getFeeObligationById(id: string): Promise<FeeObligationRecord | null>;
   listFeeObligations(merchantId: string): Promise<FeeObligationRecord[]>;
@@ -360,9 +366,12 @@ export interface AppStore {
     deliveryId: string,
   ): Promise<WebhookDeliveryRecord | null>;
   listWebhookDeliveries(merchantId: string): Promise<WebhookDeliveryRecord[]>;
+  countPendingWebhookDeliveries(): Promise<number>;
 
   getIdempotency(scope: string, key: string): Promise<IdempotencyRecord | null>;
   putIdempotency(record: Omit<IdempotencyRecord, 'id' | 'createdAt'> & { id?: string }): Promise<IdempotencyRecord>;
+  /** Serialize first-write payment creates that share an idempotency scope+key. */
+  runExclusive<T>(key: string, fn: () => Promise<T>): Promise<T>;
 
   listLedgerEntries(
     merchantId: string,

@@ -67,17 +67,16 @@ const FORBIDDEN: { name: string; pattern: RegExp }[] = [
   },
 ];
 
-const ALLOWLIST_PATH_FRAGMENTS = [
+/** Narrow exceptions: the scanner source itself, plus fixtures that assert rejection. */
+const ALLOWLIST_PATHS = new Set([
   'tests/security/secrets-scan.test.ts',
-  'docs/security/SECURITY_AUDIT.md',
-  'docs/runbooks/',
-  '.env.example',
-  // Unit/fixture files intentionally include known-invalid xprv / mnemonic samples
-  // to assert rejection — not production secrets.
-  '.test.ts',
-  '.test.tsx',
-  '.spec.ts',
-];
+  'packages/validation/src/wallets.test.ts',
+  'packages/blockchain/src/bitcoin/descriptor.test.ts',
+  'apps/api/src/app.test.ts',
+  'apps/dashboard/src/pages/WalletsPage.test.tsx',
+  // Production-config fixture uses a non-placeholder RPC password string.
+  'packages/config/src/load.test.ts',
+]);
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -104,7 +103,7 @@ describe('security: zero hardcoded secrets', () => {
     const violations: string[] = [];
     for (const file of files) {
       const rel = relative(repoRoot, file).replace(/\\/g, '/');
-      if (ALLOWLIST_PATH_FRAGMENTS.some((f) => rel.includes(f))) {
+      if (ALLOWLIST_PATHS.has(rel)) {
         continue;
       }
       // Skip binary-ish or huge generated OpenAPI snapshots if any
