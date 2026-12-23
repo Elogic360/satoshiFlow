@@ -1,22 +1,48 @@
 const http = require('http');
 const axios = require('axios');
 const fs = require('fs');
+const path = require('path');
 const https = require('https');
 const { Client } = require('pg');
+const { loadEnv } = require('./load-env');
 
-const BASE_URL = 'http://localhost:3000';
-const DB_URL = 'postgresql://satoshiflow:satoshiflow@localhost:5432/satoshiflow';
-const LND_URL = 'https://127.0.0.1:8082';
-const MACAROON_PATH = '/home/elogic360/.polar/networks/2/volumes/lnd/alice/data/chain/bitcoin/regtest/admin.macaroon';
-const BTC_RPC_URL = 'http://127.0.0.1:18447';
-const BTC_AUTH = Buffer.from('polaruser:polarpass').toString('base64');
+loadEnv(path.join(__dirname, '..', '.env'));
 
-const httpsAgent = new https.Agent({ rejectUnauthorized: false });
-let lndMacaroon = '';
-try {
-  lndMacaroon = fs.readFileSync(MACAROON_PATH).toString('hex');
-} catch (e) {
-  console.error('Cannot load LND macaroon:', e.message);
+const BASE_URL = process.env.PUBLIC_API_BASE_URL || 'http://localhost:3000';
+const DB_URL = process.env.DATABASE_URL;
+const LND_URL = process.env.LND_REST_URL || 'https://127.0.0.1:8082';
+const MACAROON_PATH = process.env.LND_MACAROON_PATH || '';
+const BTC_RPC_URL = process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:18447';
+const BTC_RPC_USER = process.env.BITCOIN_RPC_USER || '';
+const BTC_RPC_PASSWORD = process.env.BITCOIN_RPC_PASSWORD || '';
+const DASHBOARD_URL = process.env.DASHBOARD_BASE_URL || 'http://localhost:5174';
+const CHECKOUT_URL = process.env.CHECKOUT_BASE_URL || 'http://localhost:5173';
+const LND_TLS_REJECT_UNAUTHORIZED = process.env.LND_TLS_REJECT_UNAUTHORIZED !== 'false';
+const LND_TLS_CERT_PATH = process.env.LND_TLS_CERT_PATH || '';
+
+function bitcoinAuthHeader() {
+  if (!BTC_RPC_USER || !BTC_RPC_PASSWORD) {
+    throw new Error('BITCOIN_RPC_USER and BITCOIN_RPC_PASSWORD are required (see .env.example)');
+  }
+  return Buffer.from(`${BTC_RPC_USER}:${BTC_RPC_PASSWORD}`).toString('base64');
+}
+
+const httpsAgentOptions = { rejectUnauthorized: LND_TLS_REJECT_UNAUTHORIZED };
+if (LND_TLS_CERT_PATH && fs.existsSync(LND_TLS_CERT_PATH)) {
+  httpsAgentOptions.ca = fs.readFileSync(LND_TLS_CERT_PATH);
+}
+const httpsAgent = new https.Agent(httpsAgentOptions);
+let lndMacaroon = process.env.LND_MACAROON_HEX || '';
+if (!lndMacaroon && MACAROON_PATH) {
+  try {
+    lndMacaroon = fs.readFileSync(MACAROON_PATH).toString('hex');
+  } catch (e) {
+    console.error('Cannot load LND macaroon from LND_MACAROON_PATH:', e.message);
+  }
+}
+if (!DB_URL) {
+  console.error('DATABASE_URL is required (see .env.example)');
+  process.exit(1);
 }
 
 async function runTests() {
@@ -56,16 +82,16 @@ async function runTests() {
 
   // TEST 3: Merchant Dashboard Frontend
   try {
-    const dashboard = await axios.get('http://localhost:5174/');
-    assert(dashboard.status === 200 && dashboard.data.includes('SatoshiFlow — Merchant Portal & Dashboard'), '3. Merchant Portal Frontend served at :5174');
+    const dashboard = await axios.get(`${DASHBOARD_URL}/`);
+    assert(dashboard.status === 200 && dashboard.data.includes('SatoshiFlow — Merchant Portal & Dashboard'), `3. Merchant Portal Frontend served at ${DASHBOARD_URL}`);
   } catch (e) {
     assert(false, `3. Merchant Portal Frontend - ${e.message}`);
   }
 
-  // TEST 4: Customer Checkout Frontend (Port 5157)
+  // TEST 4: Customer Checkout Frontend
   try {
-    const checkout = await axios.get('http://localhost:5157/');
-    assert(checkout.status === 200 && checkout.data.includes('SatoshiFlow — Customer Checkout Experience'), '4. Customer Checkout Frontend served at :5157');
+    const checkout = await axios.get(`${CHECKOUT_URL}/`);
+    assert(checkout.status === 200 && checkout.data.includes('SatoshiFlow — Customer Checkout Experience'), `4. Customer Checkout Frontend served at ${CHECKOUT_URL}`);
   } catch (e) {
     assert(false, `4. Customer Checkout Frontend - ${e.message}`);
   }
@@ -75,9 +101,9 @@ async function runTests() {
     const btcRes = await axios.post(BTC_RPC_URL, {
       jsonrpc: '1.0', id: 'e2e', method: 'getblockchaininfo', params: []
     }, {
-      headers: { 'Content-Type': 'text/plain', Authorization: `Basic ${BTC_AUTH}` }
+      headers: { 'Content-Type': 'text/plain', Authorization: `Basic ${bitcoinAuthHeader()}` }
     });
-    assert(btcRes.data.result && btcRes.data.result.chain === 'regtest', '5. Bitcoin Core Regtest RPC Connectivity (:18447)');
+    assert(btcRes.data.result && btcRes.data.result.chain === 'regtest', `5. Bitcoin Core Regtest RPC Connectivity (${BTC_RPC_URL})`);
   } catch (e) {
     assert(false, `5. Bitcoin Core Regtest RPC - ${e.message}`);
   }
@@ -100,7 +126,8 @@ async function runTests() {
     const regRes = await axios.post(`${BASE_URL}/v1/merchants/register`, {
       organizationName: 'Hyperion Labs',
       email: `test_merchant_${Date.now()}@satoshiflow.io`,
-      storeName: 'SaaS Storefront'
+      storeName: 'SaaS Storefront',
+      password: process.env.E2E_MERCHANT_PASSWORD || 'local-e2e-only-password'
     });
     merchantData = regRes.data;
     assert(regRes.status === 201 && merchantData.success && merchantData.apiKey.startsWith('sf_test_'), '7. Merchant Onboarding & Registration (Org, User, Store, ApiKey)');
@@ -156,36 +183,56 @@ async function runTests() {
     assert(false, `10. PostgreSQL 18.6 Double-Entry Ledger - ${e.message}`);
   }
 
-  // TEST 11: Real-time SSE Stream Connectivity & Simulated Settlement
+  const labEnabled = process.env.SATOSHIFLOW_ENABLE_LAB_ENDPOINTS === 'true' && process.env.NODE_ENV !== 'production';
+
+  // TEST 11: Real-time SSE Stream Connectivity. Lab confirm is opt-in only.
   try {
     let sseReceived = false;
     const sseReq = http.get(`${BASE_URL}/v1/payments/${paymentRecord.id}/events`, (res) => {
       res.on('data', chunk => {
         const text = chunk.toString();
-        if (text.includes('PAID') || text.includes('connected')) {
+        if (text.includes('connected') || text.includes('PAID')) {
           sseReceived = true;
         }
       });
     });
 
-    // Simulate instant settlement
     await new Promise(r => setTimeout(r, 500));
-    await axios.post(`${BASE_URL}/v1/payments/${paymentRecord.id}/confirm`);
+    if (labEnabled) {
+      // SIMULATION ONLY — not settlement proof
+      await axios.post(`${BASE_URL}/v1/payments/${paymentRecord.id}/confirm`);
+    } else {
+      try {
+        await axios.post(`${BASE_URL}/v1/payments/${paymentRecord.id}/confirm`);
+        assert(false, '11. Confirm endpoint must be hidden unless lab endpoints are enabled');
+      } catch (err) {
+        assert(err.response && err.response.status === 404, '11. Confirm endpoint hidden when lab endpoints disabled');
+      }
+    }
     await new Promise(r => setTimeout(r, 500));
 
     sseReq.destroy();
-    assert(sseReceived, '11. Real-Time Server-Sent Events (SSE) stream delivery on settlement');
+    assert(sseReceived, '11. Real-Time Server-Sent Events (SSE) stream connectivity');
   } catch (e) {
     assert(false, `11. Real-Time SSE stream - ${e.message}`);
   }
 
-  // TEST 12: HMAC Webhook Generation
+  // TEST 12: HMAC Webhook Generation (lab-only helper)
   try {
-    const whRes = await axios.post(`${BASE_URL}/v1/webhooks/sign`, {
-      event: 'payment.paid',
-      data: { id: paymentRecord.id }
-    });
-    assert(whRes.data.header && whRes.data.header.startsWith('t='), '12. HMAC SHA-256 Webhook signature generation');
+    if (!labEnabled) {
+      try {
+        await axios.post(`${BASE_URL}/v1/webhooks/sign`, { event: 'payment.paid' });
+        assert(false, '12. Webhook sign helper must be hidden unless lab endpoints are enabled');
+      } catch (err) {
+        assert(err.response && err.response.status === 404, '12. Webhook sign helper hidden when lab endpoints disabled');
+      }
+    } else {
+      const whRes = await axios.post(`${BASE_URL}/v1/webhooks/sign`, {
+        event: 'payment.paid',
+        data: { id: paymentRecord.id }
+      });
+      assert(whRes.data.header && whRes.data.header.startsWith('t='), '12. HMAC SHA-256 Webhook signature generation');
+    }
   } catch (e) {
     assert(false, `12. HMAC Webhook generation - ${e.message}`);
   }

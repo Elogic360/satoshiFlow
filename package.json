@@ -2,14 +2,55 @@
   "name": "satoshiflow-workspace",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "build": "pnpm -r run build",
-    "test": "pnpm -r run test"
+    "build": "tsc -b && pnpm --filter @satoshiflow/checkout build && pnpm --filter @satoshiflow/dashboard build && pnpm --filter @satoshiflow/satoshi-store build",
+    "typecheck": "tsc -b --pretty false && pnpm --filter @satoshiflow/satoshi-store exec tsc -p tsconfig.web.json --noEmit",
+    "clean": "rm -rf packages/*/dist apps/*/dist apps/*/dist-ts apps/*/dist-web-ts **/*.tsbuildinfo",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm run test:unit",
+    "test:unit": "vitest run --project unit --project security && pnpm --filter @satoshiflow/checkout test && pnpm --filter @satoshiflow/dashboard test && pnpm --filter @satoshiflow/satoshi-store exec vitest run --config vitest.config.ts",
+    "test:integration": "vitest run --project integration",
+    "test:regtest": "bash scripts/regtest/run-harness.sh",
+    "test:regtest:proof1": "REGTEST_ENABLED=1 vitest run --project regtest tests/regtest/bitcoin-multi-output.regtest.test.ts",
+    "test:regtest:proof2": "REGTEST_ENABLED=1 vitest run --project regtest tests/regtest/lightning-noncustodial.regtest.test.ts",
+    "test:security": "vitest run --project security",
+    "perf:smoke": "node scripts/perf/smoke-load.mjs",
+    "openapi:generate": "tsx scripts/openapi/generate.ts",
+    "openapi:check": "tsx scripts/openapi/check.ts",
+    "compose:config": "docker compose -f docker-compose.yml config >/dev/null && docker compose -f docker-compose.regtest.yml config >/dev/null",
+    "regtest:up": "bash scripts/regtest/start.sh",
+    "regtest:down": "bash scripts/regtest/reset.sh",
+    "regtest:bootstrap": "bash scripts/regtest/bootstrap.sh",
+    "regtest:balances": "bash scripts/regtest/balances.sh"
   },
   "devDependencies": {
-    "@types/node": "^26.6.2",
-    "axios": "^1.20.0",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.5.4"
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^22.19.1",
+    "eslint": "^9.39.1",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.2",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "^3.2.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "argon2",
+      "esbuild",
+      "msgpackr-extract",
+      "prisma"
+    ]
   }
 }

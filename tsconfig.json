@@ -1,0 +1,20 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/contracts" },
+    { "path": "packages/shared" },
+    { "path": "packages/config" },
+    { "path": "packages/types" },
+    { "path": "packages/validation" },
+    { "path": "packages/database" },
+    { "path": "packages/blockchain" },
+    { "path": "packages/money" },
+    { "path": "packages/observability" },
+    { "path": "packages/sdk-js" },
+    { "path": "apps/api" },
+    { "path": "apps/worker" },
+    { "path": "apps/checkout" },
+    { "path": "apps/dashboard" },
+    { "path": "apps/satoshi-store" }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "web",
+    "outDir": "dist-web-ts",
+    "composite": false,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "types": ["vite/client"]
+  },
+  "include": ["web/**/*.ts", "web/**/*.tsx"],
+  "exclude": ["dist", "dist-web-ts", "node_modules", "web/**/*.test.ts", "web/**/*.test.tsx"]
+}

@@ -1,0 +1,186 @@
+# Headless CI / local regtest topology aligned with Polar v4.0.0 node versions.
+# Images: btcpayserver/bitcoin:29.0 + lightninglabs/lnd:v0.19.3-beta (×3)
+# bitcoind RPC + LND REST are published on 127.0.0.1 only for REGTEST_ENABLED proof tests.
+# Use: docker compose -f docker-compose.regtest.yml up -d
+# Then: bash scripts/regtest/bootstrap.sh
+
+name: satoshiflow-regtest
+
+x-lnd-common: &lnd-common
+  image: lightninglabs/lnd:v0.19.3-beta
+  restart: unless-stopped
+  depends_on:
+    bitcoind:
+      condition: service_healthy
+  networks:
+    - satoshiflow-regtest
+  volumes:
+    - ${REGTEST_DATA_DIR:-./.regtest-data}:/data
+
+services:
+  bitcoind:
+    image: btcpayserver/bitcoin:29.0
+    container_name: sf-regtest-bitcoind
+    restart: unless-stopped
+    environment:
+      BITCOIN_NETWORK: regtest
+      BITCOIN_RPC_USER: ${BITCOIN_RPC_USER:-satoshi}
+      BITCOIN_RPC_PASSWORD: ${BITCOIN_RPC_PASSWORD:-satoshi}
+      BITCOIN_EXTRA_ARGS: |-
+        server=1
+        rest=1
+        txindex=1
+        rpcuser=${BITCOIN_RPC_USER:-satoshi}
+        rpcpassword=${BITCOIN_RPC_PASSWORD:-satoshi}
+        rpcallowip=0.0.0.0/0
+        rpcbind=0.0.0.0:18443
+        zmqpubrawblock=tcp://0.0.0.0:28332
+        zmqpubrawtx=tcp://0.0.0.0:28333
+        fallbackfee=0.0002
+        acceptnonstdtxn=1
+    volumes:
+      - ${REGTEST_DATA_DIR:-./.regtest-data}/bitcoind:/data
+    ports:
+      - '127.0.0.1:${BITCOIN_RPC_HOST_PORT:-18443}:18443'
+    networks:
+      satoshiflow-regtest:
+        aliases:
+          - bitcoind
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'bitcoin-cli -regtest -rpcuser="$$BITCOIN_RPC_USER" -rpcpassword="$$BITCOIN_RPC_PASSWORD" -rpcport=18443 getblockchaininfo >/dev/null',
+        ]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  lnd-customer:
+    <<: *lnd-common
+    container_name: sf-regtest-lnd-customer
+    environment:
+      LND_ROLE: customer
+    command:
+      - --noseedbackup
+      - --norest=false
+      - --accept-keysend
+      - --protocol.wumbo-channels
+      - --bitcoin.active
+      - --bitcoin.regtest
+      - --bitcoin.node=bitcoind
+      - --bitcoind.rpchost=bitcoind:18443
+      - --bitcoind.rpcuser=${BITCOIN_RPC_USER:-satoshi}
+      - --bitcoind.rpcpass=${BITCOIN_RPC_PASSWORD:-satoshi}
+      - --bitcoind.zmqpubrawblock=tcp://bitcoind:28332
+      - --bitcoind.zmqpubrawtx=tcp://bitcoind:28333
+      - --rpclisten=0.0.0.0:10009
+      - --restlisten=0.0.0.0:8080
+      - --listen=0.0.0.0:9735
+      - --tlsextradomain=lnd-customer
+      - --tlsextraip=127.0.0.1
+      - --lnddir=/data/lnd-customer
+    ports:
+      - '127.0.0.1:${LND_CUSTOMER_REST_HOST_PORT:-8081}:8080'
+    networks:
+      satoshiflow-regtest:
+        aliases:
+          - lnd-customer
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'lncli --network=regtest --lnddir=/data/lnd-customer getinfo >/dev/null 2>&1 || exit 1',
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 40s
+
+  lnd-merchant:
+    <<: *lnd-common
+    container_name: sf-regtest-lnd-merchant
+    environment:
+      LND_ROLE: merchant
+    command:
+      - --noseedbackup
+      - --norest=false
+      - --accept-keysend
+      - --protocol.wumbo-channels
+      - --bitcoin.active
+      - --bitcoin.regtest
+      - --bitcoin.node=bitcoind
+      - --bitcoind.rpchost=bitcoind:18443
+      - --bitcoind.rpcuser=${BITCOIN_RPC_USER:-satoshi}
+      - --bitcoind.rpcpass=${BITCOIN_RPC_PASSWORD:-satoshi}
+      - --bitcoind.zmqpubrawblock=tcp://bitcoind:28332
+      - --bitcoind.zmqpubrawtx=tcp://bitcoind:28333
+      - --rpclisten=0.0.0.0:10009
+      - --restlisten=0.0.0.0:8080
+      - --listen=0.0.0.0:9735
+      - --tlsextradomain=lnd-merchant
+      - --tlsextraip=127.0.0.1
+      - --lnddir=/data/lnd-merchant
+    ports:
+      - '127.0.0.1:${LND_MERCHANT_REST_HOST_PORT:-8082}:8080'
+    networks:
+      satoshiflow-regtest:
+        aliases:
+          - lnd-merchant
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'lncli --network=regtest --lnddir=/data/lnd-merchant getinfo >/dev/null 2>&1 || exit 1',
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 40s
+
+  lnd-satoshiflow:
+    <<: *lnd-common
+    container_name: sf-regtest-lnd-satoshiflow
+    environment:
+      LND_ROLE: satoshiflow
+    command:
+      - --noseedbackup
+      - --norest=false
+      - --accept-keysend
+      - --protocol.wumbo-channels
+      - --bitcoin.active
+      - --bitcoin.regtest
+      - --bitcoin.node=bitcoind
+      - --bitcoind.rpchost=bitcoind:18443
+      - --bitcoind.rpcuser=${BITCOIN_RPC_USER:-satoshi}
+      - --bitcoind.rpcpass=${BITCOIN_RPC_PASSWORD:-satoshi}
+      - --bitcoind.zmqpubrawblock=tcp://bitcoind:28332
+      - --bitcoind.zmqpubrawtx=tcp://bitcoind:28333
+      - --rpclisten=0.0.0.0:10009
+      - --restlisten=0.0.0.0:8080
+      - --listen=0.0.0.0:9735
+      - --tlsextradomain=lnd-satoshiflow
+      - --tlsextraip=127.0.0.1
+      - --lnddir=/data/lnd-satoshiflow
+    ports:
+      - '127.0.0.1:${LND_SATOSHIFLOW_REST_HOST_PORT:-8083}:8080'
+    networks:
+      satoshiflow-regtest:
+        aliases:
+          - lnd-satoshiflow
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'lncli --network=regtest --lnddir=/data/lnd-satoshiflow getinfo >/dev/null 2>&1 || exit 1',
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 40s
+
+networks:
+  satoshiflow-regtest:
+    name: satoshiflow-regtest
+    driver: bridge

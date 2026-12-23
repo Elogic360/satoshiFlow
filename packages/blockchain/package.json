@@ -1,18 +1,30 @@
 {
-  "name": "blockchain",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "name": "@satoshiflow/blockchain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --dir src"
+  },
   "dependencies": {
+    "@satoshiflow/contracts": "workspace:*",
+    "@satoshiflow/money": "workspace:*",
+    "@satoshiflow/types": "workspace:*",
     "axios": "^1.20.0"
   },
   "devDependencies": {
-    "typescript": "5.5.4"
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
   }
 }

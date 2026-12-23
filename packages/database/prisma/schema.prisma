@@ -1,5 +1,7 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
+// SatoshiFlow production schema — Phase 2
+// All BTC amounts are BIGINT satoshis. Never float/Decimal for sats.
+// Fiat display uses integer minor units + currency + quote snapshot.
+// Change only via Prisma migrations; keep apps/api/server.js + migrate.sql untouched.
 
 generator client {
   provider = "prisma-client-js"
@@ -10,251 +12,559 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Organization {
-  id        String   @id @default(uuid())
+// ---------------------------------------------------------------------------
+// Frozen contract enums (INTEGRATION_CONTRACTS.md / PAYMENT_STATE_MACHINES.md)
+// ---------------------------------------------------------------------------
+
+enum PaymentStatus {
+  CREATED
+  QUOTED
+  PAYMENT_READY
+  PAYMENT_DETECTED
+  CONFIRMING
+  PARTIALLY_PAID
+  PAID
+  ACCOUNTED
+  UNDERPAID
+  EXPIRED
+  FAILED
+  REPLACED
+}
+
+enum FeeMode {
+  CUSTOMER_PAYS
+  MERCHANT_PAYS
+}
+
+enum PaymentRail {
+  ONCHAIN
+  LIGHTNING
+  AUTO
+}
+
+enum LightningFeeStrategy {
+  TWO_STEP_CUSTOMER
+  CUSTOMER_DUAL_INVOICE
+  MERCHANT_PAID_PERIODIC
+}
+
+enum MerchantUserRole {
+  OWNER
+  ADMIN
+  FINANCE
+  DEVELOPER
+  VIEWER
+}
+
+enum OutputScriptType {
+  P2PKH
+  P2WPKH
+  P2WSH
+  P2TR
+}
+
+enum LegSettlementStatus {
+  PENDING
+  DETECTED
+  CONFIRMING
+  SETTLED
+  FAILED
+  FEE_OBLIGATION_RECORDED
+  SKIPPED
+}
+
+enum FeeObligationStatus {
+  OPEN
+  INVOICED
+  PAID
+  CANCELLED
+  WRITTEN_OFF
+}
+
+enum FeeObligationReason {
+  ONCHAIN_FEE_SUB_DUST
+  ONCHAIN_WALLET_NO_MULTI_OUTPUT
+  LIGHTNING_MERCHANT_PAID_PERIODIC
+  MERCHANT_PAYS_POLICY
+}
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+  /// Off-balance control account for merchant non-custodial receipts
+  CONTROL
+}
+
+enum CustodyScope {
+  /// Merchant received funds on their own node/address — never SF cash
+  MERCHANT_NON_CUSTODIAL
+  /// Platform fee asset / revenue only
+  PLATFORM_FEE
+  /// System control / suspense (not merchant funds)
+  PLATFORM_CONTROL
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  DEAD_LETTER
+}
+
+enum ReconciliationRunStatus {
+  RUNNING
+  CLEAN
+  DISCREPANCIES_FOUND
+  FAILED
+}
+
+enum ReconciliationDiscrepancyStatus {
+  OPEN
+  RESOLVED
+  IGNORED
+}
+
+enum OutboxEventStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  FAILED
+  DEAD_LETTER
+}
+
+// ---------------------------------------------------------------------------
+// Merchants & auth
+// ---------------------------------------------------------------------------
+
+model Merchant {
+  id        String   @id @default(cuid())
   name      String
+  slug      String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users            User[]
-  stores           Store[]
+  users            MerchantUser[]
   apiKeys          ApiKey[]
-  wallets          Wallet[]
-  feePolicies      FeePolicy[]
+  walletConfig     MerchantWalletConfig?
+  paymentIntents   PaymentIntent[]
+  feeObligations   FeeObligation[]
   ledgerAccounts   LedgerAccount[]
   webhookEndpoints WebhookEndpoint[]
   auditLogs        AuditLog[]
+  reconciliationRuns ReconciliationRun[]
 }
 
-model User {
-  id             String       @id @default(uuid())
-  organizationId String
-  email          String       @unique
-  passwordHash   String
-  role           String       @default("MEMBER")
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+model MerchantUser {
+  id           String           @id @default(cuid())
+  merchantId   String
+  email        String           @unique
+  /// Argon2id password hash — never plaintext
+  passwordHash String
+  role         MerchantUserRole @default(VIEWER)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  auditLogs    AuditLog[]
-}
+  merchant  Merchant   @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  auditLogs AuditLog[]
 
-model Store {
-  id             String       @id @default(uuid())
-  organizationId String
-  name           String
-  currency       String       @default("USD")
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-
-  organization Organization @relation(fields: [organizationId], references: [id])
-  products     Product[]
-  orders       Order[]
+  @@index([merchantId])
 }
 
 model ApiKey {
-  id             String       @id @default(uuid())
-  organizationId String
-  keyHash        String       @unique
-  prefix         String       // e.g., sf_test_, sf_live_
-  scopes         String[]     // e.g., ["read:payments", "write:payments"]
-  isLive         Boolean      @default(false)
-  createdAt      DateTime     @default(now())
-  expiresAt      DateTime?
+  id         String    @id @default(cuid())
+  merchantId String
+  /// SHA-256 (or stronger) of the secret key material
+  keyHash    String    @unique
+  /// Public prefix e.g. sf_test_ / sf_live_
+  prefix     String
+  scopes     String[]
+  isLive     Boolean   @default(false)
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId])
+  @@index([prefix])
 }
 
-model Product {
-  id          String   @id @default(uuid())
-  storeId     String
-  name        String
-  description String?
-  price       Decimal  // Exact price in store currency
-  currency    String   @default("USD")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+/// Watch-only on-chain + scoped Lightning — NEVER private keys or seed phrases.
+model MerchantWalletConfig {
+  id         String @id @default(cuid())
+  merchantId String @unique
 
-  store  Store   @relation(fields: [storeId], references: [id])
-  orders Order[]
-}
+  /// Watch-only xpub or output descriptor (reject xprv / seeds at API layer)
+  onchainDescriptor String?
+  onchainNetwork    String?  @default("regtest")
+  preferredScriptType OutputScriptType? @default(P2WPKH)
+  /// Atomic derivation index counter for fresh addresses per attempt
+  derivationIndex   Int      @default(0)
 
-model Order {
-  id             String   @id @default(uuid())
-  storeId        String
-  productId      String?
-  customerEmail  String?
-  amount         Decimal  // Amount in store currency
-  currency       String
-  status         String   @default("PENDING") // PENDING, PAID, CANCELLED
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  /// Optional scoped Lightning config (merchant node)
+  lightningNodePubkey        String?
+  lightningEndpoint          String?
+  /// TLS cert SHA-256 fingerprint (hex)
+  lightningTlsCertFingerprint String?
+  /// Reference to encrypted macaroon/rune secret in vault/KMS — never raw admin macaroon
+  lightningSecretRef         String?
+  lightningImplementation    String? // LND | CLN
 
-  store    Store     @relation(fields: [storeId], references: [id])
-  product  Product?  @relation(fields: [productId], references: [id])
-  payments Payment[]
-}
-
-model Payment {
-  id             String   @id @default(uuid())
-  orderId        String
-  idempotencyKey String?  @unique
-  amount         Decimal  // Target amount in fiat/base currency
-  currency       String
-  merchantPrice  Decimal  // Target amount before fees
-  customerTotal  Decimal  // Target amount including fees
-  status         String   @default("CREATED") // CREATED, QUOTED, PAYMENT_READY, PAYMENT_DETECTED, CONFIRMING, PAID, ACCOUNTED
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  order           Order            @relation(fields: [orderId], references: [id])
-  quotes          Quote[]
-  paymentAttempts PaymentAttempt[]
-}
-
-model Quote {
-  id              String   @id @default(uuid())
-  paymentId       String
-  exchangeRate    Decimal
-  satoshiAmount   BigInt   // Exact amount in satoshis
-  expiresAt       DateTime
-  createdAt       DateTime @default(now())
-
-  payment Payment @relation(fields: [paymentId], references: [id])
-}
-
-model PaymentAttempt {
-  id             String   @id @default(uuid())
-  paymentId      String
-  txHash         String?
-  amountPaidSat  BigInt?
-  status         String   @default("PENDING")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  payment Payment @relation(fields: [paymentId], references: [id])
-}
-
-model Wallet {
-  id             String   @id @default(uuid())
-  organizationId String
-  name           String
-  type           String   // ONCHAIN, LIGHTNING
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  organization    Organization     @relation(fields: [organizationId], references: [id])
-  walletAddresses WalletAddress[]
-}
-
-model WalletAddress {
-  id        String   @id @default(uuid())
-  walletId  String
-  address   String   @unique // BTC address or Lightning invoice
-  isUsed    Boolean  @default(false)
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  wallet Wallet @relation(fields: [walletId], references: [id])
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
 }
 
-model FeePolicy {
-  id             String   @id @default(uuid())
-  organizationId String
-  feeType        String   // CUSTOMER_PAYS, MERCHANT_PAYS
-  basisPoints    Int      @default(50) // 0.5% = 50 bps
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
 
-  organization   Organization     @relation(fields: [organizationId], references: [id])
-  feeObligations FeeObligation[]
+model PaymentIntent {
+  id         String @id @default(cuid())
+  merchantId String
+
+  status PaymentStatus @default(CREATED)
+  rail   PaymentRail   @default(AUTO)
+  feeMode FeeMode      @default(CUSTOMER_PAYS)
+  lightningFeeStrategy LightningFeeStrategy @default(MERCHANT_PAID_PERIODIC)
+
+  /// Exact satoshi amounts — BIGINT only
+  merchantAmountSats BigInt
+  feeAmountSats      BigInt
+  totalAmountSats    BigInt
+  feeBps             Int    @default(50)
+
+  /// Independent settlement legs (merchant receipt vs platform fee)
+  merchantPaymentStatus LegSettlementStatus @default(PENDING)
+  feePaymentStatus      LegSettlementStatus @default(PENDING)
+  settlementStatus      PaymentStatus       @default(CREATED)
+
+  /// Fiat display snapshot (integer minor units — e.g. cents)
+  fiatAmountMinor    BigInt?
+  fiatCurrency       String?
+  /// Locked FX quote: fiat minor units per 1 BTC (integer scale documented in metadata)
+  exchangeRateMinorPerBtc BigInt?
+  quoteId            String?
+  quoteExpiresAt     DateTime?
+
+  idempotencyKey  String
+  externalOrderId String?
+  metadata        Json?
+  checkoutUrl     String?
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  merchant               Merchant                 @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  bitcoinAttempts        BitcoinPaymentAttempt[]
+  lightningAttempts      LightningPaymentAttempt[]
+  feeObligations         FeeObligation[]
+  ledgerJournalEntries   LedgerJournalEntry[]
+  auditLogs              AuditLog[]
+  reconciliationDiscrepancies ReconciliationDiscrepancy[]
+
+  @@unique([merchantId, idempotencyKey])
+  @@index([status])
+  @@index([externalOrderId])
+  @@index([expiresAt])
+}
+
+model BitcoinPaymentAttempt {
+  id              String @id @default(cuid())
+  paymentIntentId String
+
+  /// Derived merchant watch-only address + derivation index
+  merchantAddress         String
+  merchantDerivationIndex Int
+  merchantScriptType      OutputScriptType @default(P2WPKH)
+
+  /// SatoshiFlow fee destination (platform watch-only)
+  feeAddress     String?
+  feeScriptType  OutputScriptType? @default(P2WPKH)
+
+  /// Multi-output / PSBT plan metadata
+  usesMultiOutput Boolean @default(false)
+  psbtPlanJson    Json?
+  /// Dust-guard: true when fee fell below dust and obligation path taken
+  feeBelowDust    Boolean @default(false)
+  dustThresholdSats BigInt?
+  expectedMerchantSats BigInt
+  expectedFeeSats      BigInt @default(0)
+
+  txid               String?
+  merchantVout       Int?
+  feeVout            Int?
+  merchantReceivedSats BigInt?
+  feeReceivedSats      BigInt?
+  confirmations        Int     @default(0)
+  requiredConfirmations Int    @default(1)
+  rbfFlag              Boolean @default(false)
+  blockHash            String?
+  blockHeight          Int?
+
+  status    String   @default("INSTR_ISSUED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  paymentIntent PaymentIntent @relation(fields: [paymentIntentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentIntentId])
+  @@index([txid])
+  @@index([merchantAddress])
+}
+
+model LightningPaymentAttempt {
+  id              String @id @default(cuid())
+  paymentIntentId String
+
+  /// Merchant node invoice — sale amount only
+  paymentRequest     String
+  paymentHash        String
+  merchantAmountSats BigInt
+  merchantSettledAt  DateTime?
+
+  /// Separate SatoshiFlow fee invoice (two-step mode) — null when periodic obligation
+  feePaymentRequest String?
+  feePaymentHash    String?
+  feeAmountSats     BigInt  @default(0)
+  feeSettledAt      DateTime?
+
+  status    String   @default("MERCHANT_INVOICE_OPEN")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  paymentIntent PaymentIntent @relation(fields: [paymentIntentId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentHash])
+  @@index([paymentIntentId])
+  @@index([feePaymentHash])
 }
 
 model FeeObligation {
-  id             String   @id @default(uuid())
-  feePolicyId    String
-  paymentId      String
-  amountSat      BigInt
-  createdAt      DateTime @default(now())
+  id              String @id @default(cuid())
+  merchantId      String
+  paymentIntentId String?
 
-  feePolicy FeePolicy @relation(fields: [feePolicyId], references: [id])
+  amountSats BigInt
+  status     FeeObligationStatus @default(OPEN)
+  reason     FeeObligationReason
+  dueAt      DateTime?
+  paidAt     DateTime?
+  invoiceRef String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  merchant      Merchant       @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+
+  @@index([merchantId, status])
+  @@index([paymentIntentId])
 }
+
+// ---------------------------------------------------------------------------
+// Immutable double-entry satoshi ledger
+// ---------------------------------------------------------------------------
 
 model LedgerAccount {
-  id             String   @id @default(uuid())
-  organizationId String
-  name           String
-  currency       String   // BTC, USD, EUR, TZS, USDC
-  type           String   // ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE
-  balance        Decimal  @default(0)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id         String           @id @default(cuid())
+  merchantId String?
+  code       String
+  name       String
+  type       LedgerAccountType
+  custodyScope CustodyScope
+  currency   String           @default("BTC")
+  /// Chart-of-accounts is append-friendly; balances are derived from lines
+  isActive   Boolean          @default(true)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
 
-  organization  Organization   @relation(fields: [organizationId], references: [id])
-  debitEntries  LedgerEntry[]  @relation("DebitEntries")
-  creditEntries LedgerEntry[]  @relation("CreditEntries")
+  merchant Merchant?    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  lines    LedgerLine[]
+
+  /// Globally unique chart-of-accounts code (platform + merchant-scoped)
+  @@unique([code])
+  @@index([merchantId])
+  @@index([custodyScope])
 }
 
-model LedgerEntry {
-  id              String   @id @default(uuid())
-  debitAccountId  String
-  creditAccountId String
-  amount          Decimal  // Decimal for fiat, exact precision
-  amountSat       BigInt?  // If BTC, exact satoshis
-  referenceId     String?  // E.g., paymentId
+/// Append-only journal header — UPDATE/DELETE rejected by DB triggers
+model LedgerJournalEntry {
+  id              String   @id @default(cuid())
+  idempotencyKey  String   @unique
+  paymentIntentId String?
+  journalCode     String
   description     String?
+  /// Node-verified settlement proof (txid/vout, r_hash, confirmations, etc.)
+  nodeProof       Json?
+  /// If this entry reverses another, point at the original
+  reversesEntryId String?  @unique
   createdAt       DateTime @default(now())
 
-  debitAccount  LedgerAccount @relation("DebitEntries", fields: [debitAccountId], references: [id])
-  creditAccount LedgerAccount @relation("CreditEntries", fields: [creditAccountId], references: [id])
+  paymentIntent PaymentIntent?      @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+  reversesEntry LedgerJournalEntry? @relation("JournalReversal", fields: [reversesEntryId], references: [id], onDelete: Restrict)
+  reversedBy    LedgerJournalEntry? @relation("JournalReversal")
+  lines         LedgerLine[]
+
+  @@unique([paymentIntentId, journalCode])
+  @@index([createdAt])
 }
+
+/// Append-only journal lines — amount_sats > 0 enforced in SQL; no UPDATE/DELETE
+model LedgerLine {
+  id             String          @id @default(cuid())
+  journalEntryId String
+  accountId      String
+  direction      LedgerDirection
+  amountSats     BigInt
+  memo           String?
+  createdAt      DateTime        @default(now())
+
+  journalEntry LedgerJournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  account      LedgerAccount      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([journalEntryId])
+  @@index([accountId])
+}
+
+// ---------------------------------------------------------------------------
+// Webhooks, idempotency, audit, reconciliation
+// ---------------------------------------------------------------------------
 
 model WebhookEndpoint {
-  id             String   @id @default(uuid())
-  organizationId String
-  url            String
-  secret         String   // For HMAC SHA256 signatures
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id         String   @id @default(cuid())
+  merchantId String
+  url        String
+  /// HMAC secret (store hashed or vault-ref in production hardening)
+  secret     String
+  eventTypes String[]
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  organization Organization    @relation(fields: [organizationId], references: [id])
-  deliveries   WebhookDelivery[]
-}
-
-model WebhookEvent {
-  id        String   @id @default(uuid())
-  type      String   // e.g., payment.paid
-  payload   Json
-  createdAt DateTime @default(now())
-
+  merchant   Merchant           @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   deliveries WebhookDelivery[]
+
+  @@index([merchantId])
 }
 
 model WebhookDelivery {
-  id                String   @id @default(uuid())
+  id                String                @id @default(cuid())
   webhookEndpointId String
-  webhookEventId    String
-  status            String   @default("PENDING") // PENDING, SUCCESS, FAILED
+  eventType         String
+  eventId           String
+  payload           Json
+  status            WebhookDeliveryStatus @default(PENDING)
   statusCode        Int?
-  attempts          Int      @default(0)
+  attempts          Int                   @default(0)
   nextAttemptAt     DateTime?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  lastError         String?
+  evidenceId        String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
-  endpoint WebhookEndpoint @relation(fields: [webhookEndpointId], references: [id])
-  event    WebhookEvent    @relation(fields: [webhookEventId], references: [id])
+  endpoint WebhookEndpoint @relation(fields: [webhookEndpointId], references: [id], onDelete: Cascade)
+
+  @@unique([webhookEndpointId, eventType, evidenceId])
+  @@index([status, nextAttemptAt])
+}
+
+model IdempotencyRecord {
+  id           String   @id @default(cuid())
+  scope        String
+  key          String
+  requestHash  String?
+  responseJson Json?
+  statusCode   Int?
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime?
+
+  @@unique([scope, key])
+  @@index([expiresAt])
 }
 
 model AuditLog {
-  id             String   @id @default(uuid())
-  organizationId String
-  userId         String?
-  action         String
-  entityType     String
-  entityId       String
-  details        Json?
-  createdAt      DateTime @default(now())
+  id              String   @id @default(cuid())
+  merchantId      String?
+  merchantUserId  String?
+  paymentIntentId String?
+  action          String
+  entityType      String
+  entityId        String
+  fromStatus      String?
+  toStatus        String?
+  details         Json?
+  createdAt       DateTime @default(now())
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  user         User?        @relation(fields: [userId], references: [id])
+  merchant      Merchant?      @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+  merchantUser  MerchantUser?  @relation(fields: [merchantUserId], references: [id], onDelete: SetNull)
+  paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+
+  @@index([merchantId, createdAt])
+  @@index([entityType, entityId])
+  @@index([paymentIntentId])
+}
+
+model ReconciliationRun {
+  id         String                  @id @default(cuid())
+  merchantId String?
+  status     ReconciliationRunStatus @default(RUNNING)
+  startedAt  DateTime                @default(now())
+  finishedAt DateTime?
+  summary    Json?
+
+  merchant      Merchant?                    @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+  discrepancies ReconciliationDiscrepancy[]
+
+  @@index([startedAt])
+}
+
+model ReconciliationDiscrepancy {
+  id              String                          @id @default(cuid())
+  runId           String
+  paymentIntentId String?
+  kind            String
+  expectedJson    Json?
+  observedJson    Json?
+  status          ReconciliationDiscrepancyStatus @default(OPEN)
+  notes           String?
+  createdAt       DateTime                        @default(now())
+  resolvedAt      DateTime?
+
+  run           ReconciliationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  paymentIntent PaymentIntent?    @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+
+  @@index([runId, status])
+  @@index([paymentIntentId])
+}
+
+/// Transactional outbox — written in the same DB transaction as state/ledger changes.
+model OutboxEvent {
+  id            String            @id @default(cuid())
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  payload       Json
+  status        OutboxEventStatus @default(PENDING)
+  attempts      Int               @default(0)
+  availableAt   DateTime          @default(now())
+  publishedAt   DateTime?
+  lastError     String?
+  /// Dedup key so the same evidence cannot enqueue twice
+  idempotencyKey String           @unique
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([status, availableAt])
+  @@index([aggregateType, aggregateId])
 }
