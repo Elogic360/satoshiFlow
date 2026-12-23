@@ -1,5 +1,28 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import { LightningProvider } from '../packages/blockchain/src/LightningProvider';
+
+function loadEnvFile() {
+  const envPath = path.join(__dirname, '..', '.env');
+  if (!fs.existsSync(envPath)) return;
+  for (const rawLine of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadEnvFile();
 
 /**
  * Loads LND macaroon from environment only.
@@ -21,12 +44,14 @@ function loadMacaroonHex(): string {
 
 async function verify() {
   console.log('Verifying Lightning ...');
-  const url = process.env.LND_REST_URL || 'https://127.0.0.1:8080';
+  const url = process.env.LND_REST_URL || 'https://127.0.0.1:8082';
   const macaroonHex = loadMacaroonHex();
 
   const ln = new LightningProvider({
     url,
     macaroonHex,
+    rejectUnauthorized: process.env.LND_TLS_REJECT_UNAUTHORIZED !== 'false',
+    tlsCertPath: process.env.LND_TLS_CERT_PATH,
   });
 
   try {

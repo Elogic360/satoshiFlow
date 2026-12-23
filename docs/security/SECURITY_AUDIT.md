@@ -165,10 +165,11 @@ Notify every collaborator to **re-clone** (do not rebase onto rewritten history 
 
 ## 6. Open Security Follow-Ups (post–Phase 0)
 
-- [ ] Rewrite Git history or complete credential rotation attestation.
-- [ ] Delete `/v1/payments/:id/confirm` from all non-lab builds.
-- [ ] Implement API key middleware + org scoping.
-- [ ] Replace SHA-256 password hashing with argon2id.
-- [ ] Enforce TLS cert pinning / `LND_TLS_CERT_PATH` verification in providers.
+- [ ] Rewrite Git history or complete credential rotation attestation. **Maintainer-only** — requires rotating live Polar/LND/Postgres/RPC credentials and a coordinated force-push; this PR cannot complete that without those actions.
+- [x] Lab simulate / confirm paths gated: Fastify uses `ALLOW_PAYMENT_SIMULATION` (forbidden in production/mainnet); legacy `apps/api/server.cjs` hides `/confirm` and `/webhooks/sign` unless `SATOSHIFLOW_ENABLE_LAB_ENDPOINTS=true` and `NODE_ENV !== production`.
+- [x] API key middleware + org scoping (Phases 1+).
+- [x] Replace SHA-256 password hashing with argon2id (Phase 1+ auth).
+- [x] `LightningProvider` / LND client verify TLS by default and honor `LND_TLS_CERT_PATH` / `LND_TLS_REJECT_UNAUTHORIZED`.
+- [x] Production/mainnet config loader rejects unsafe simulation flags, placeholder secrets, and regtest network (see `@satoshiflow/config`).
 - [ ] Add secret scanning CI (e.g. gitleaks) on PRs.
 - [ ] Threat-model review when Satoshi Store and webhooks go live.

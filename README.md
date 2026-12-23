@@ -53,7 +53,9 @@ packages/
 
 ```bash
 cp .env.example .env
-# Fill placeholders — never commit secrets or macaroons
+# Fill placeholders — never commit secrets or macaroons.
+# @satoshiflow/config and lab scripts load `.env` from the repo root automatically.
+# Polar lab ports are often RPC :18447 / LND REST :8082; Compose regtest defaults remain :18443 / :8080.
 
 pnpm install
 pnpm typecheck

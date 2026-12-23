@@ -1,7 +1,11 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
+const { loadEnv } = require('./load-env');
 const { LightningProvider } = require('../packages/blockchain/src/LightningProvider');
+
+loadEnv(path.join(__dirname, '..', '.env'));
 
 /**
  * Loads LND macaroon from environment only.
@@ -23,12 +27,14 @@ function loadMacaroonHex() {
 
 async function verify() {
   console.log('Verifying Lightning ...');
-  const url = process.env.LND_REST_URL || 'https://127.0.0.1:8080';
+  const url = process.env.LND_REST_URL || 'https://127.0.0.1:8082';
   const macaroonHex = loadMacaroonHex();
 
   const ln = new LightningProvider({
     url,
     macaroonHex,
+    rejectUnauthorized: process.env.LND_TLS_REJECT_UNAUTHORIZED !== 'false',
+    tlsCertPath: process.env.LND_TLS_CERT_PATH,
   });
 
   try {

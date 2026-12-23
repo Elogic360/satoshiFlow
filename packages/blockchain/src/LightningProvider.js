@@ -38,24 +38,30 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LightningProvider = void 0;
 var axios_1 = require("axios");
+var fs = require("fs");
 var https = require("https");
 var LightningProvider = /** @class */ (function () {
     function LightningProvider(config) {
-        this.url = config.url;
+        this.url = config.url.replace(/\/$/, '');
         this.macaroon = config.macaroonHex;
-        this.httpsAgent = new https.Agent({
-            rejectUnauthorized: false,
-        });
+        this.timeoutMs = config.timeoutMs || 8000;
+        var rejectUnauthorized = config.rejectUnauthorized !== undefined ? config.rejectUnauthorized : true;
+        var agentOptions = { rejectUnauthorized: rejectUnauthorized };
+        if (config.tlsCertPath && fs.existsSync(config.tlsCertPath)) {
+            agentOptions.ca = fs.readFileSync(config.tlsCertPath);
+        }
+        this.httpsAgent = new https.Agent(agentOptions);
     }
     LightningProvider.prototype.restCall = function (method, endpoint, data) {
         return __awaiter(this, void 0, void 0, function () {
             var response;
             return __generator(this, function (_a) {
                 switch (_a.label) {
-                    case 0: return [4 /*yield*/, (0, axios_1.default)({
+                    case 0:                     return [4 /*yield*/, (0, axios_1.default)({
                             method: method,
                             url: "".concat(this.url).concat(endpoint),
                             data: data,
+                            timeout: this.timeoutMs,
                             headers: {
                                 'Grpc-Metadata-macaroon': this.macaroon,
                             },
@@ -91,10 +97,7 @@ var LightningProvider = /** @class */ (function () {
     };
     LightningProvider.prototype.getInvoice = function (rHashStr) {
         return __awaiter(this, void 0, void 0, function () {
-            var rHashStrHex;
             return __generator(this, function (_a) {
-                rHashStrHex = Buffer.from(rHashStr, 'hex').toString('hex');
-                // Let's assume rHashStr is hex
                 return [2 /*return*/, this.restCall('GET', "/v1/invoice/".concat(rHashStr))];
             });
         });
