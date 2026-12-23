@@ -129,10 +129,31 @@ export class ReconciliationEngine {
           );
           if (obligation) {
             feeObligationsChecked += 1;
-            if (obligation.status === 'PAID') {
-              platformFeeSatsObligationsSettled += obligation.amountSats;
+            let observed = obligation;
+            if (
+              observed.status === 'INVOICED' &&
+              observed.settlementPaymentHash &&
+              this.deps.feeLightningNode
+            ) {
+              try {
+                const invoice = await this.deps.feeLightningNode.lookupInvoice(
+                  observed.settlementPaymentHash,
+                );
+                if (invoice.state === 'SETTLED') {
+                  observed =
+                    (await this.deps.store.updateFeeObligation(observed.id, {
+                      status: 'PAID',
+                      paidAt: invoice.settledAt ?? new Date(),
+                    })) ?? observed;
+                }
+              } catch {
+                // Leave obligation unchanged; discrepancy checks still run.
+              }
             }
-            const oblDisc = verifyFeeObligation(obligation, feeLedger, payment);
+            if (observed.status === 'PAID') {
+              platformFeeSatsObligationsSettled += observed.amountSats;
+            }
+            const oblDisc = verifyFeeObligation(observed, feeLedger, payment);
             for (const d of oblDisc) {
               discrepancies.push(
                 await this.recordDiscrepancy(run.id, payment.id, d.kind, d),

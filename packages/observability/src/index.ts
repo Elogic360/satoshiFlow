@@ -4,6 +4,9 @@ export {
   generateRequestId,
   resolveRequestId,
   correlationFields,
+  runWithCorrelationId,
+  bindCorrelationId,
+  getCorrelationId,
 } from './correlation.js';
 export {
   PINO_REDACT_PATHS,
@@ -24,6 +27,7 @@ export {
   checkRedis,
   checkBitcoinRpc,
   assembleReadiness,
+  bitcoinNetworkToChain,
   type CheckStatus,
   type DependencyCheck,
   type LivenessResult,

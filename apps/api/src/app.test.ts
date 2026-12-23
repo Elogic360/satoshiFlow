@@ -46,7 +46,12 @@ describe('Fastify API integration (inject)', () => {
     expect((await app.inject({ method: 'GET', url: '/health/live' })).statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/health/ready' })).json()).toMatchObject({
       status: 'ready',
+      checks: { store: true },
     });
+    expect((await app.inject({ method: 'GET', url: '/ready' })).json()).toEqual({ status: 'ready' });
+    const readyz = await app.inject({ method: 'GET', url: '/readyz' });
+    expect(readyz.statusCode).toBe(200);
+    expect(Array.isArray((readyz.json() as { checks: unknown }).checks)).toBe(true);
     const openapi = await app.inject({ method: 'GET', url: '/openapi.json' });
     expect(openapi.statusCode).toBe(200);
     expect(openapi.json()).toMatchObject({ openapi: '3.1.0' });

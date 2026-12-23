@@ -44,22 +44,9 @@ describe('security: concurrency & idempotency', () => {
     await app.close();
   });
 
-  it('concurrent duplicate Idempotency-Key creates return the same payment id', async () => {
+  it('concurrent first-write Idempotency-Key creates return one payment id', async () => {
     const key = `idem-stress-${Date.now()}`;
     const payload = { amountSats: '25000', railPreference: 'ONCHAIN' as const };
-
-    // Seed the idempotency record with a single create, then hammer replays.
-    const first = await app.inject({
-      method: 'POST',
-      url: '/v1/payments',
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        'idempotency-key': key,
-      },
-      payload,
-    });
-    expect(first.statusCode).toBe(201);
-    const paymentId = (first.json() as { id: string }).id;
 
     const results = await Promise.all(
       Array.from({ length: 16 }, () =>
@@ -77,14 +64,15 @@ describe('security: concurrency & idempotency', () => {
 
     expect(results.every((r) => r.statusCode === 201 || r.statusCode === 200)).toBe(true);
     const ids = new Set(results.map((r) => (r.json() as { id: string }).id));
-    expect(ids).toEqual(new Set([paymentId]));
+    expect(ids.size).toBe(1);
+    const paymentId = [...ids][0]!;
 
     const list = await app.inject({
       method: 'GET',
       url: '/v1/payments',
       headers: { authorization: `Bearer ${accessToken}` },
     });
-    const data = (list.json() as { data: { id: string; idempotency_key?: string }[] }).data;
+    const data = (list.json() as { data: { id: string }[] }).data;
     expect(data.filter((p) => p.id === paymentId)).toHaveLength(1);
   });
 
@@ -147,7 +135,10 @@ describe('security: concurrency & idempotency', () => {
     };
 
     const results = await Promise.all(
-      Array.from({ length: 20 }, async () => ledger.postJournalEntry(input)),
+      Array.from({ length: 20 }, async () => {
+        await Promise.resolve();
+        return ledger.postJournalEntryAsync(input);
+      }),
     );
 
     const posted = results.filter((r) => r.status === 'posted');

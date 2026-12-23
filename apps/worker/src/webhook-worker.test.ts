@@ -35,8 +35,8 @@ describe('webhook worker', () => {
       expect(headers['X-SatoshiFlow-Delivery-Id']).toBe('dlv_1');
       expect(headers['X-SatoshiFlow-Signature']).toMatch(/^t=\d+,v1=/);
       expect(headers['Content-Type']).toBe('application/json');
-      expect(headers['x-request-id']).toBeTruthy();
-      expect(headers['x-correlation-id']).toBeTruthy();
+      expect(headers['x-request-id']).toBe('req_webhook_test');
+      expect(headers['x-correlation-id']).toBe('req_webhook_test');
       return new Response('ok', { status: 200 });
     }) as unknown as typeof fetch;
 

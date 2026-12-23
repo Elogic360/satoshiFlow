@@ -238,6 +238,7 @@ export class LightningRailService {
 
     const updated = await this.store.updateFeeObligation(obligation.id, {
       status: 'INVOICED',
+      settlementPaymentHash: invoice.paymentHash,
     });
 
     return {
@@ -246,6 +247,44 @@ export class LightningRailService {
       paymentHash: invoice.paymentHash,
       feeNodePubkey,
     };
+  }
+
+  /**
+   * Mark a fee obligation PAID only after the fee node reports the settlement
+   * invoice as SETTLED. Never marks payment from client assertion alone.
+   */
+  async refreshFeeObligationSettlement(
+    merchantId: string,
+    feeObligationId: string,
+  ): Promise<FeeObligationRecord> {
+    if (!this.config.feeNode) {
+      throw new SatoshiFlowError({
+        code: 'CONFIG_ERROR',
+        message: 'SatoshiFlow fee Lightning node is not configured',
+      });
+    }
+    const obligation = await this.store.getFeeObligation(merchantId, feeObligationId);
+    if (!obligation) {
+      throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Fee obligation not found' });
+    }
+    if (obligation.status === 'PAID') {
+      return obligation;
+    }
+    if (obligation.status !== 'INVOICED' || !obligation.settlementPaymentHash) {
+      throw new SatoshiFlowError({
+        code: 'INVALID_STATE_TRANSITION',
+        message: 'Fee obligation has no settlement invoice to verify',
+      });
+    }
+    const invoice = await this.config.feeNode.lookupInvoice(obligation.settlementPaymentHash);
+    if (invoice.state !== 'SETTLED') {
+      return obligation;
+    }
+    const paid = await this.store.updateFeeObligation(obligation.id, {
+      status: 'PAID',
+      paidAt: invoice.settledAt ?? new Date(),
+    });
+    return paid ?? obligation;
   }
 
   private async resolveMerchantNode(

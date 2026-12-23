@@ -35,6 +35,8 @@ export const envSchema = z
      * Production/mainnet must set an explicit allow-list (never `*`).
      */
     CORS_ALLOWED_ORIGINS: z.preprocess(emptyToUndefined, z.string().optional()),
+    /** Bearer token required to scrape GET /metrics in production/mainnet. */
+    METRICS_SCRAPE_TOKEN: optionalString,
 
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
     REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
@@ -120,6 +122,35 @@ export const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ['CORS_ALLOWED_ORIGINS'],
         message: 'CORS_ALLOWED_ORIGINS must be an explicit allow-list in production/mainnet (never *)',
+      });
+    }
+
+    if (isProductionLike && env.CORS_ALLOWED_ORIGINS) {
+      const origins = env.CORS_ALLOWED_ORIGINS.split(',')
+        .map((o) => o.trim())
+        .filter((o) => o.length > 0);
+      const invalid = origins.filter((o) => {
+        try {
+          const url = new URL(o);
+          return url.protocol !== 'http:' && url.protocol !== 'https:';
+        } catch {
+          return true;
+        }
+      });
+      if (origins.length === 0 || invalid.length > 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['CORS_ALLOWED_ORIGINS'],
+          message: 'CORS_ALLOWED_ORIGINS must contain at least one valid http(s) origin',
+        });
+      }
+    }
+
+    if (isProductionLike && !env.METRICS_SCRAPE_TOKEN) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['METRICS_SCRAPE_TOKEN'],
+        message: 'METRICS_SCRAPE_TOKEN is required in production/mainnet',
       });
     }
 
@@ -211,7 +242,15 @@ export function parseCorsAllowedOrigins(env: Env): string[] {
     return raw
       .split(',')
       .map((o) => o.trim())
-      .filter((o) => o.length > 0);
+      .filter((o) => {
+        if (!o) return false;
+        try {
+          const url = new URL(o);
+          return url.protocol === 'http:' || url.protocol === 'https:';
+        } catch {
+          return false;
+        }
+      });
   }
   if (isProductionLike(env)) {
     return [];

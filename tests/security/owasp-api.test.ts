@@ -67,6 +67,7 @@ describe('security: OWASP API baseline', () => {
       headers: { 'x-request-id': 'req_owasp_test_01' },
     });
     expect(res.headers['x-request-id']).toBe('req_owasp_test_01');
+    expect(res.headers['x-correlation-id']).toBe('req_owasp_test_01');
 
     const metrics = await app.inject({ method: 'GET', url: '/metrics' });
     expect(metrics.statusCode).toBe(200);

@@ -85,6 +85,7 @@ export interface WebhookDeliverJobData {
   eventType: string;
   rawBody: string;
   attempt: number;
+  correlationId?: string;
 }
 
 export interface OutboxRelayDeps {
@@ -184,6 +185,9 @@ export async function processOutboxRelayJob(
             eventType: event.eventType,
             rawBody: JSON.stringify(event.payload),
             attempt: 1,
+            ...(typeof event.payload['correlation_id'] === 'string'
+              ? { correlationId: event.payload['correlation_id'] }
+              : {}),
           },
           {
             jobId: deliveryId,
