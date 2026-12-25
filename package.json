@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -b && pnpm --filter @satoshiflow/checkout build && pnpm --filter @satoshiflow/dashboard build && pnpm --filter @satoshiflow/satoshi-store build",
+    "build": "tsc -b && pnpm --filter @satoshiflow/sdk-js exec node ./scripts/build-cjs.mjs && pnpm --filter @satoshiflow/checkout build && pnpm --filter @satoshiflow/dashboard build && pnpm --filter @satoshiflow/satoshi-store build",
     "typecheck": "tsc -b --pretty false && pnpm --filter @satoshiflow/satoshi-store exec tsc -p tsconfig.web.json --noEmit",
     "clean": "rm -rf packages/*/dist apps/*/dist apps/*/dist-ts apps/*/dist-web-ts **/*.tsbuildinfo",
     "lint": "eslint . --max-warnings=0",

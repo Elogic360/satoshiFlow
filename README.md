@@ -13,12 +13,14 @@ Non-custodial Bitcoin & Lightning payment infrastructure for merchants: independ
 | **4** | On-chain multi-output / Pay-to-Many | Complete |
 | **5** | Lightning dual-node non-custodial | Complete |
 | **6** | Payment router, outbox webhooks, SSE, reconciliation | Complete |
-| **7** | OpenAPI 3.1 + `@satoshiflow/sdk-js` | Complete |
+| **7** | OpenAPI 3.1 + `@satoshiflow/sdk-js` (ESM/CJS/TS) + `satoshiflow` Python SDK | Complete |
 | **8** | Hosted checkout + merchant dashboard | Complete |
 | **9** | Satoshi Store (public API only) | Complete |
 | **10** | Test pyramid, security/perf, observability, runbooks, compliance gate | **This branch** |
 
-Docs index: **[docs/README.md](./docs/README.md)** · Launch scorecard: [docs/LAUNCH_READINESS_CHECKLIST.md](./docs/LAUNCH_READINESS_CHECKLIST.md) · Tanzania mainnet hold: [docs/compliance/TANZANIA_MAINNET_GATE.md](./docs/compliance/TANZANIA_MAINNET_GATE.md)
+Docs index: **[docs/README.md](./docs/README.md)** · UI/UX + architecture diagrams: **[docs/architecture/UIUX_FLOW_AND_DIAGRAMS.md](./docs/architecture/UIUX_FLOW_AND_DIAGRAMS.md)** · Launch scorecard: [docs/LAUNCH_READINESS_CHECKLIST.md](./docs/LAUNCH_READINESS_CHECKLIST.md) · Tanzania mainnet hold: [docs/compliance/TANZANIA_MAINNET_GATE.md](./docs/compliance/TANZANIA_MAINNET_GATE.md)
+
+Interactive walkthrough: [SatoshiFlow UI/UX canvas](https://cursor.com/canvas/store-555d1136-4413-4618-9f47-a4352d8eaf02/a62048a3-9ff8-4e2e-80d2-33f98924eb10) · Notion: [UI/UX Flow & System Architecture](https://app.notion.com/p/43fecb6b6c1f81b1aac0e05a2c97eea0)
 
 ## Architecture (monorepo)
 
@@ -39,7 +41,8 @@ packages/
   database/         # Prisma sketch + ledger / state-machine / outbox
   blockchain/       # Bitcoin RPC + LND/CLN clients, credential guard
   money/            # Quote / fee / dust split helpers
-  sdk-js/           # Public HTTP client + webhook verifier
+  sdk-js/           # Public JS/TS HTTP client (ESM + CJS) + webhook verifier
+  sdk-python/       # Public Python 3.10+ HTTP client (satoshiflow) — parity with sdk-js
 ```
 
 ## Prerequisites
