@@ -32,3 +32,11 @@ coverage/
 .turbo/
 *.tsbuildinfo
 
+# Python SDK
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+packages/sdk-python/.coverage
+
