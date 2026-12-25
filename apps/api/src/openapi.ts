@@ -35,6 +35,46 @@ const WEBHOOK_EVENT_TYPES = [
   'payment.underpaid',
   'fee_obligation.created',
   'fee_obligation.paid',
+  'mandate.created',
+  'mandate.revoked',
+  'mandate.budget_exceeded',
+  'subscription.created',
+  'subscription.renewed',
+  'subscription.invoice_due',
+  'subscription.past_due',
+  'subscription.cancelled',
+  'subscription.expired',
+  'installment_plan.created',
+  'installment_plan.payment_received',
+  'installment_plan.overpaid',
+  'installment_plan.completed',
+  'installment_plan.expired',
+  'installment_plan.cancelled',
+] as const;
+
+const BILLING_PLAN_KINDS = ['ONE_TIME', 'RECURRING', 'METERED', 'LAYAWAY'] as const;
+const BILLING_INTERVALS = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
+const FX_POLICIES = [
+  'FIXED_CRYPTO_TARGET',
+  'FIAT_PEGGED_DYNAMIC',
+  'STABLECOIN_1_TO_1',
+] as const;
+const MANDATE_STATUSES = ['ACTIVE', 'PAUSED', 'REVOKED', 'EXPIRED'] as const;
+const MANDATE_PERIODS = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
+const SUBSCRIPTION_STATUSES = [
+  'ACTIVE',
+  'TRIALING',
+  'PAST_DUE',
+  'PAUSED',
+  'CANCELLED',
+  'EXPIRED',
+] as const;
+const INSTALLMENT_PLAN_STATUSES = [
+  'OPEN',
+  'PARTIALLY_PAID',
+  'COMPLETED',
+  'EXPIRED',
+  'CANCELLED',
 ] as const;
 const API_KEY_SCOPES = [
   'payments:read',
@@ -112,6 +152,10 @@ export function buildOpenApiDocument(): Record<string, unknown> {
       { name: 'Ledger' },
       { name: 'Webhooks' },
       { name: 'Reconciliation' },
+      { name: 'Billing Plans' },
+      { name: 'Mandates' },
+      { name: 'Subscriptions' },
+      { name: 'Installment Plans' },
       { name: 'OpenAPI' },
     ],
     paths: {
@@ -1006,6 +1050,569 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               },
               content: {
                 'application/json': { schema: errorEnvelope },
+              },
+            },
+          },
+        },
+      },
+      '/v1/plans': {
+        post: {
+          tags: ['Billing Plans'],
+          summary: 'Create a billing plan template',
+          operationId: 'createBillingPlan',
+          security: bearerSecurity,
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateBillingPlanRequest' },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Billing plan created',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/BillingPlan' },
+                },
+              },
+            },
+          },
+        },
+        get: {
+          tags: ['Billing Plans'],
+          summary: 'List billing plans',
+          operationId: 'listBillingPlans',
+          security: bearerSecurity,
+          parameters: [
+            {
+              name: 'active',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['true', 'false', '1', '0'] },
+              description: 'When true/1, return only active plans.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Billing plans',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/BillingPlan' },
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/plans/{id}': {
+        get: {
+          tags: ['Billing Plans'],
+          summary: 'Get billing plan',
+          operationId: 'getBillingPlan',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Billing plan',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/BillingPlan' },
+                },
+              },
+            },
+          },
+        },
+        patch: {
+          tags: ['Billing Plans'],
+          summary: 'Update billing plan',
+          operationId: 'updateBillingPlan',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/UpdateBillingPlanRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Updated billing plan',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/BillingPlan' },
+                },
+              },
+            },
+          },
+        },
+        delete: {
+          tags: ['Billing Plans'],
+          summary: 'Deactivate billing plan (soft delete)',
+          operationId: 'deleteBillingPlan',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '204': { description: 'Deactivated' },
+          },
+        },
+      },
+      '/v1/mandates': {
+        post: {
+          tags: ['Mandates'],
+          summary:
+            'Create NWC spending mandate (URI accepted once; stored as vault ref — never returned)',
+          operationId: 'createMandate',
+          security: bearerSecurity,
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateMandateRequest' },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Mandate created (no secret material in response)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Mandate' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/mandates/{id}': {
+        get: {
+          tags: ['Mandates'],
+          summary: 'Get mandate (public fields only)',
+          operationId: 'getMandate',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Mandate',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Mandate' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/mandates/{id}/revoke': {
+        post: {
+          tags: ['Mandates'],
+          summary: 'Revoke mandate permanently',
+          operationId: 'revokeMandate',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Revoked mandate',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Mandate' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/mandates/{id}/pause': {
+        post: {
+          tags: ['Mandates'],
+          summary: 'Pause mandate spending',
+          operationId: 'pauseMandate',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Paused mandate',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Mandate' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/mandates/{id}/resume': {
+        post: {
+          tags: ['Mandates'],
+          summary: 'Resume paused mandate',
+          operationId: 'resumeMandate',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Active mandate',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Mandate' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/subscriptions': {
+        post: {
+          tags: ['Subscriptions'],
+          summary: 'Create subscription',
+          operationId: 'createSubscription',
+          security: bearerSecurity,
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateSubscriptionRequest' },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Subscription created',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Subscription' },
+                },
+              },
+            },
+          },
+        },
+        get: {
+          tags: ['Subscriptions'],
+          summary: 'List subscriptions',
+          operationId: 'listSubscriptions',
+          security: bearerSecurity,
+          parameters: [
+            {
+              name: 'status',
+              in: 'query',
+              required: false,
+              schema: enumSchema(SUBSCRIPTION_STATUSES),
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Subscriptions',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/Subscription' },
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/subscriptions/{id}': {
+        get: {
+          tags: ['Subscriptions'],
+          summary: 'Get subscription',
+          operationId: 'getSubscription',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Subscription',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Subscription' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/subscriptions/{id}/pause': {
+        post: {
+          tags: ['Subscriptions'],
+          summary: 'Pause subscription billing',
+          operationId: 'pauseSubscription',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Paused subscription',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Subscription' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/subscriptions/{id}/resume': {
+        post: {
+          tags: ['Subscriptions'],
+          summary: 'Resume subscription billing',
+          operationId: 'resumeSubscription',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Active subscription',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Subscription' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/subscriptions/{id}/cancel': {
+        post: {
+          tags: ['Subscriptions'],
+          summary: 'Cancel subscription',
+          operationId: 'cancelSubscription',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Cancelled subscription',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Subscription' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/subscriptions/{id}/renew': {
+        post: {
+          tags: ['Subscriptions'],
+          summary: 'Trigger or preview subscription renewal (NWC attempt + invoice fallback)',
+          operationId: 'renewSubscription',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }, idempotencyHeader],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/RenewSubscriptionRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Renewal preview',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/RenewSubscriptionResponse' },
+                },
+              },
+            },
+            '201': {
+              description: 'Renewal cycle created',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/RenewSubscriptionResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/installment-plans': {
+        post: {
+          tags: ['Installment Plans'],
+          summary: 'Create layaway / accumulating installment plan',
+          operationId: 'createInstallmentPlan',
+          security: bearerSecurity,
+          parameters: [idempotencyHeader],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateInstallmentPlanRequest' },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Installment plan created',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/InstallmentPlan' },
+                },
+              },
+            },
+          },
+        },
+        get: {
+          tags: ['Installment Plans'],
+          summary: 'List installment plans',
+          operationId: 'listInstallmentPlans',
+          security: bearerSecurity,
+          parameters: [
+            {
+              name: 'status',
+              in: 'query',
+              required: false,
+              schema: enumSchema(INSTALLMENT_PLAN_STATUSES),
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Installment plans',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/InstallmentPlan' },
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/installment-plans/{id}': {
+        get: {
+          tags: ['Installment Plans'],
+          summary: 'Get installment plan with payment history',
+          operationId: 'getInstallmentPlan',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Installment plan',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/InstallmentPlan' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/installment-plans/{id}/payments': {
+        post: {
+          tags: ['Installment Plans'],
+          summary: 'Create next partial payment intent (arbitrary amount)',
+          operationId: 'createInstallmentPlanPayment',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }, idempotencyHeader],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateInstallmentPaymentRequest' },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Partial payment intent created',
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/CreateInstallmentPartialPaymentResponse',
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/installment-plans/{id}/settle': {
+        post: {
+          tags: ['Installment Plans'],
+          summary: 'Record verified settlement for a partial payment',
+          operationId: 'settleInstallmentPlanPayment',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/RecordInstallmentSettlementRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Installment plan after settlement',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/InstallmentPlan' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/installment-plans/{id}/cancel': {
+        post: {
+          tags: ['Installment Plans'],
+          summary: 'Cancel installment plan',
+          operationId: 'cancelInstallmentPlan',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Cancelled plan',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/InstallmentPlan' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/installment-plans/{id}/expire': {
+        post: {
+          tags: ['Installment Plans'],
+          summary: 'Expire installment plan',
+          operationId: 'expireInstallmentPlan',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Expired plan',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/InstallmentPlan' },
+                },
               },
             },
           },
@@ -2251,6 +2858,335 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             event_type: enumSchema(WEBHOOK_EVENT_TYPES),
             attempts: { type: 'integer' },
             next_attempt_at: { type: ['string', 'null'], format: 'date-time' },
+          },
+          additionalProperties: false,
+        },
+        CreateBillingPlanRequest: {
+          type: 'object',
+          required: ['name', 'kind', 'amountMinor', 'currency'],
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 200 },
+            description: { type: 'string', maxLength: 2000 },
+            kind: enumSchema(BILLING_PLAN_KINDS),
+            interval: enumSchema(BILLING_INTERVALS),
+            amountMinor: { type: 'string', pattern: '^[0-9]+$' },
+            currency: { type: 'string', minLength: 3, maxLength: 10 },
+            defaultFxPolicy: enumSchema(FX_POLICIES),
+            gracePeriodDays: { type: 'integer', minimum: 0, maximum: 90 },
+            metadata: { type: 'object', additionalProperties: true },
+          },
+          additionalProperties: false,
+        },
+        UpdateBillingPlanRequest: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 200 },
+            description: { type: ['string', 'null'], maxLength: 2000 },
+            active: { type: 'boolean' },
+            gracePeriodDays: { type: 'integer', minimum: 0, maximum: 90 },
+            defaultFxPolicy: enumSchema(FX_POLICIES),
+            metadata: { type: 'object', additionalProperties: true },
+          },
+          additionalProperties: false,
+        },
+        BillingPlan: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'description',
+            'kind',
+            'interval',
+            'amount_minor',
+            'currency',
+            'default_fx_policy',
+            'grace_period_days',
+            'active',
+            'metadata',
+            'created_at',
+            'updated_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            description: { type: ['string', 'null'] },
+            kind: enumSchema(BILLING_PLAN_KINDS),
+            interval: { type: ['string', 'null'] },
+            amount_minor: { type: 'string' },
+            currency: { type: 'string' },
+            default_fx_policy: enumSchema(FX_POLICIES),
+            grace_period_days: { type: 'integer' },
+            active: { type: 'boolean' },
+            metadata: { type: ['object', 'null'], additionalProperties: true },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' },
+          },
+          additionalProperties: false,
+        },
+        CreateMandateRequest: {
+          type: 'object',
+          required: ['customerRef', 'nwcUri', 'maxAmountMsat'],
+          properties: {
+            customerRef: { type: 'string', minLength: 1, maxLength: 255 },
+            nwcUri: {
+              type: 'string',
+              minLength: 20,
+              maxLength: 4000,
+              description:
+                'nostr+walletconnect:// URI — accepted once at create, never echoed in responses.',
+            },
+            maxAmountMsat: { type: 'string', pattern: '^[0-9]+$' },
+            period: enumSchema(MANDATE_PERIODS),
+            expiresAt: { type: 'string', format: 'date-time' },
+            metadata: { type: 'object', additionalProperties: true },
+          },
+          additionalProperties: false,
+        },
+        Mandate: {
+          type: 'object',
+          required: [
+            'id',
+            'customer_ref',
+            'nwc_pubkey_hint',
+            'max_amount_msat',
+            'period',
+            'spent_msat_in_period',
+            'status',
+            'expires_at',
+            'metadata',
+            'created_at',
+            'updated_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            customer_ref: { type: 'string' },
+            nwc_pubkey_hint: { type: ['string', 'null'] },
+            max_amount_msat: { type: 'string' },
+            period: enumSchema(MANDATE_PERIODS),
+            spent_msat_in_period: { type: 'string' },
+            status: enumSchema(MANDATE_STATUSES),
+            expires_at: { type: ['string', 'null'], format: 'date-time' },
+            metadata: { type: ['object', 'null'], additionalProperties: true },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' },
+          },
+          additionalProperties: false,
+        },
+        CreateSubscriptionRequest: {
+          type: 'object',
+          required: ['planId', 'customerRef'],
+          properties: {
+            planId: { type: 'string', minLength: 1 },
+            customerRef: { type: 'string', minLength: 1, maxLength: 255 },
+            mandateId: { type: 'string', minLength: 1 },
+            trialDays: { type: 'integer', minimum: 0, maximum: 365 },
+            metadata: { type: 'object', additionalProperties: true },
+          },
+          additionalProperties: false,
+        },
+        RenewSubscriptionRequest: {
+          type: 'object',
+          properties: {
+            preview: {
+              type: 'boolean',
+              default: false,
+              description: 'When true, return preview without creating cycle.',
+            },
+          },
+          additionalProperties: false,
+        },
+        Subscription: {
+          type: 'object',
+          required: [
+            'id',
+            'plan_id',
+            'customer_ref',
+            'mandate_id',
+            'status',
+            'current_period_start',
+            'current_period_end',
+            'next_billing_at',
+            'dunning_attempt_count',
+            'grace_ends_at',
+            'cancelled_at',
+            'metadata',
+            'created_at',
+            'updated_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            plan_id: { type: 'string' },
+            customer_ref: { type: 'string' },
+            mandate_id: { type: ['string', 'null'] },
+            status: enumSchema(SUBSCRIPTION_STATUSES),
+            current_period_start: { type: 'string', format: 'date-time' },
+            current_period_end: { type: 'string', format: 'date-time' },
+            next_billing_at: { type: 'string', format: 'date-time' },
+            dunning_attempt_count: { type: 'integer' },
+            grace_ends_at: { type: ['string', 'null'], format: 'date-time' },
+            cancelled_at: { type: ['string', 'null'], format: 'date-time' },
+            metadata: { type: ['object', 'null'], additionalProperties: true },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' },
+          },
+          additionalProperties: false,
+        },
+        RenewSubscriptionResponse: {
+          type: 'object',
+          required: ['subscription', 'cycle', 'preview'],
+          properties: {
+            subscription: { $ref: '#/components/schemas/Subscription' },
+            cycle: {
+              type: 'object',
+              required: [
+                'id',
+                'payment_intent_id',
+                'nwc_attempted',
+                'nwc_succeeded',
+                'invoice_fallback',
+                'amount_minor',
+                'currency',
+              ],
+              properties: {
+                id: { type: 'string' },
+                payment_intent_id: { type: ['string', 'null'] },
+                nwc_attempted: { type: 'boolean' },
+                nwc_succeeded: { type: 'boolean' },
+                invoice_fallback: { type: 'boolean' },
+                amount_minor: { type: 'string' },
+                currency: { type: 'string' },
+              },
+              additionalProperties: false,
+            },
+            payment: { type: ['object', 'null'], additionalProperties: true },
+            preview: { type: 'boolean' },
+            fallback_reason: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+        CreateInstallmentPlanRequest: {
+          type: 'object',
+          required: ['customerRef', 'targetAmountMinor', 'currency'],
+          properties: {
+            planId: { type: 'string', minLength: 1 },
+            customerRef: { type: 'string', minLength: 1, maxLength: 255 },
+            targetAmountMinor: { type: 'string', pattern: '^[0-9]+$' },
+            currency: { type: 'string', minLength: 3, maxLength: 10 },
+            fxPolicy: enumSchema(FX_POLICIES),
+            targetMsat: { type: 'string', pattern: '^[0-9]+$' },
+            expiresAt: { type: 'string', format: 'date-time' },
+            metadata: { type: 'object', additionalProperties: true },
+          },
+          additionalProperties: false,
+        },
+        CreateInstallmentPaymentRequest: {
+          type: 'object',
+          properties: {
+            amountMinor: { type: 'string', pattern: '^[0-9]+$' },
+            amountMsat: { type: 'string', pattern: '^[0-9]+$' },
+            scheduledNext: { type: 'boolean' },
+            metadata: { type: 'object', additionalProperties: true },
+          },
+          additionalProperties: false,
+        },
+        RecordInstallmentSettlementRequest: {
+          type: 'object',
+          required: ['installmentPaymentId', 'amountMsat', 'evidenceId'],
+          properties: {
+            installmentPaymentId: { type: 'string', minLength: 1 },
+            paymentIntentId: { type: 'string', minLength: 1 },
+            amountMsat: { type: 'string', pattern: '^[0-9]+$' },
+            amountMinor: { type: 'string', pattern: '^[0-9]+$' },
+            evidenceId: { type: 'string', minLength: 1 },
+            expectedVersion: { type: 'integer', minimum: 0 },
+          },
+          additionalProperties: false,
+        },
+        InstallmentPayment: {
+          type: 'object',
+          required: [
+            'id',
+            'installment_plan_id',
+            'payment_intent_id',
+            'amount_minor',
+            'amount_msat',
+            'fee_msat',
+            'settled',
+            'settled_at',
+            'idempotency_key',
+            'created_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            installment_plan_id: { type: 'string' },
+            payment_intent_id: { type: ['string', 'null'] },
+            amount_minor: { type: ['string', 'null'] },
+            amount_msat: { type: 'string' },
+            fee_msat: { type: 'string' },
+            settled: { type: 'boolean' },
+            settled_at: { type: ['string', 'null'], format: 'date-time' },
+            idempotency_key: { type: 'string' },
+            created_at: { type: 'string', format: 'date-time' },
+          },
+          additionalProperties: false,
+        },
+        InstallmentPlan: {
+          type: 'object',
+          required: [
+            'id',
+            'plan_id',
+            'customer_ref',
+            'status',
+            'target_amount_minor',
+            'currency',
+            'fx_policy',
+            'target_msat',
+            'paid_msat',
+            'paid_minor',
+            'overpaid_msat',
+            'fee_msat_accrued',
+            'fee_bps',
+            'progress_bps',
+            'expires_at',
+            'version',
+            'metadata',
+            'created_at',
+            'updated_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            plan_id: { type: ['string', 'null'] },
+            customer_ref: { type: 'string' },
+            status: enumSchema(INSTALLMENT_PLAN_STATUSES),
+            target_amount_minor: { type: 'string' },
+            currency: { type: 'string' },
+            fx_policy: enumSchema(FX_POLICIES),
+            target_msat: { type: 'string' },
+            paid_msat: { type: 'string' },
+            paid_minor: { type: 'string' },
+            overpaid_msat: { type: 'string' },
+            fee_msat_accrued: { type: 'string' },
+            fee_bps: { type: 'integer' },
+            progress_bps: { type: 'integer', minimum: 0, maximum: 10000 },
+            expires_at: { type: ['string', 'null'], format: 'date-time' },
+            version: { type: 'integer' },
+            metadata: { type: ['object', 'null'], additionalProperties: true },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' },
+            payments: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/InstallmentPayment' },
+            },
+          },
+          additionalProperties: false,
+        },
+        CreateInstallmentPartialPaymentResponse: {
+          type: 'object',
+          required: ['plan', 'installment_payment', 'payment'],
+          properties: {
+            plan: { $ref: '#/components/schemas/InstallmentPlan' },
+            installment_payment: { $ref: '#/components/schemas/InstallmentPayment' },
+            payment: { type: ['object', 'null'], additionalProperties: true },
           },
           additionalProperties: false,
         },

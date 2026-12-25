@@ -15,6 +15,15 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export type BookCategory = 'bitcoin' | 'lightning' | 'distributed-systems' | 'fintech';
 
+export type ShowcaseKind = 'layaway' | 'pay_per_chapter';
+
+export interface BookChapter {
+  id: string;
+  title: string;
+  /** L402 debit amount in millisatoshis (string integer). */
+  debitMsats: string;
+}
+
 export interface Book {
   sku: string;
   isbn: string;
@@ -25,6 +34,8 @@ export interface Book {
   coverHue: number;
   priceUsd: string;
   priceSats: number;
+  showcase?: ShowcaseKind;
+  chapters?: BookChapter[];
 }
 
 export interface CartLine {
@@ -73,4 +84,42 @@ export interface CreateOrderInput {
   items: CartLine[];
   customerEmail?: string;
   railPreference?: 'AUTO' | 'ONCHAIN' | 'LIGHTNING';
+}
+
+export interface StoreBookClubMembership {
+  id: string;
+  customerRef: string;
+  customerEmail: string | null;
+  subscriptionId: string;
+  mandateId: string | null;
+  status: string;
+  lastCheckoutUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoreLayaway {
+  id: string;
+  sku: string;
+  title: string;
+  customerRef: string;
+  installmentPlanId: string;
+  status: string;
+  progressBps: number;
+  fxPolicy: string;
+  targetAmountMinor: string;
+  paidMinor: string;
+  currency: string;
+  unlocked: boolean;
+  lastCheckoutUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoreReaderPass {
+  customerRef: string;
+  microCreditAccountId: string;
+  balanceMsats: string;
+  unlockedChapters: string[];
+  updatedAt: string;
 }

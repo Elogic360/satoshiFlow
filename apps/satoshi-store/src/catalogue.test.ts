@@ -20,7 +20,9 @@ describe('book catalogue', () => {
       expect(book.description.length).toBeGreaterThan(20);
       expect(book.coverHue).toBeGreaterThanOrEqual(0);
       expect(book.priceUsd).toMatch(/^\d+\.\d{2}$/);
-      expect(book.priceSats).toBeGreaterThan(0);
+      if (book.showcase !== 'pay_per_chapter') {
+        expect(book.priceSats).toBeGreaterThan(0);
+      }
     }
   });
 

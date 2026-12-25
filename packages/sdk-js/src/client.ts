@@ -5,7 +5,11 @@ import { FeeObligationsResource } from './resources/fee-obligations.js';
 import { LedgerResource } from './resources/ledger.js';
 import { MicrocreditsResource } from './resources/microcredits.js';
 import { PaymentsResource } from './resources/payments.js';
+import { InstallmentPlansResource } from './resources/installment-plans.js';
+import { MandatesResource } from './resources/mandates.js';
+import { PlansResource } from './resources/plans.js';
 import { ReconciliationResource } from './resources/reconciliation.js';
+import { SubscriptionsResource } from './resources/subscriptions.js';
 import { WebhooksResource } from './resources/webhooks.js';
 import {
   constructEvent,
@@ -77,6 +81,10 @@ export class SatoshiFlowClient {
   readonly microcredits: MicrocreditsResource;
   readonly ledger: LedgerResource;
   readonly reconciliation: ReconciliationResource;
+  readonly plans: PlansResource;
+  readonly mandates: MandatesResource;
+  readonly subscriptions: SubscriptionsResource;
+  readonly installmentPlans: InstallmentPlansResource;
 
   private readonly http: HttpClient;
   private readonly baseUrl: string;
@@ -104,6 +112,10 @@ export class SatoshiFlowClient {
     this.microcredits = new MicrocreditsResource(this.http);
     this.ledger = new LedgerResource(this.http);
     this.reconciliation = new ReconciliationResource(this.http);
+    this.plans = new PlansResource(this.http);
+    this.mandates = new MandatesResource(this.http);
+    this.subscriptions = new SubscriptionsResource(this.http);
+    this.installmentPlans = new InstallmentPlansResource(this.http);
   }
 
   getBaseUrl(): string {

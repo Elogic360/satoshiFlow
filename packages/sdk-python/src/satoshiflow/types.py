@@ -49,6 +49,21 @@ WEBHOOK_EVENT_TYPES: frozenset[str] = frozenset(
         "payment.underpaid",
         "fee_obligation.created",
         "fee_obligation.paid",
+        "mandate.created",
+        "mandate.revoked",
+        "mandate.budget_exceeded",
+        "subscription.created",
+        "subscription.renewed",
+        "subscription.invoice_due",
+        "subscription.past_due",
+        "subscription.cancelled",
+        "subscription.expired",
+        "installment_plan.created",
+        "installment_plan.payment_received",
+        "installment_plan.overpaid",
+        "installment_plan.completed",
+        "installment_plan.expired",
+        "installment_plan.cancelled",
     }
 )
 WebhookEventType = str

@@ -1,7 +1,7 @@
-# SatoshiFlow — Implementation Roadmap (Phases 0–10)
+# SatoshiFlow — Implementation Roadmap (Phases 0–11)
 
 **Status:** Planning backbone for parallel agents  
-**Related:** [Project Status](./PROJECT_STATUS.md) · [System Architecture](./SYSTEM_ARCHITECTURE.md) · [Integration Contracts](./INTEGRATION_CONTRACTS.md) · [Docs Index](../README.md)
+**Related:** [Project Status](./PROJECT_STATUS.md) · [System Architecture](./SYSTEM_ARCHITECTURE.md) · [Integration Contracts](./INTEGRATION_CONTRACTS.md) · [Universal Payment Engine Spec](./UNIVERSAL_PAYMENT_ENGINE_SPEC.md) · [Docs Index](../README.md)
 
 > Acceptance criteria below are **gates**. A phase is not “done” if criteria are unmet, even if UI demos look complete.  
 > **No simulated financial success** on any path labeled production/testnet/mainnet.
@@ -207,6 +207,28 @@
 - [ ] Mainnet commercial flag defaults **off** until gate signed
 - [ ] No simulation endpoints in mainnet builds
 - [ ] Security audit issues Critical/High closed or accepted in writing
+
+---
+
+## Phase 11 — Universal Non-Custodial Payment Engine
+
+**Owner:** Payments Platform + Blockchain + Satoshi Store  
+**Modules:** `packages/database`, `packages/blockchain`, `apps/api`, `apps/worker`, SDKs, `apps/satoshi-store`  
+**Spec:** [UNIVERSAL_PAYMENT_ENGINE_SPEC.md](./UNIVERSAL_PAYMENT_ENGINE_SPEC.md)
+
+### Work
+- Five modes under one API: one-time (unchanged), subscriptions+NWC mandates, metered microcredits, layaway/instalments, future `SettlementRail` adapters
+- Additive Prisma: `BillingPlan`, `PaymentMandate`, `Subscription`/`SubscriptionCycle`, `InstallmentPlan`/`InstallmentPayment`, `SettlementNetwork`
+- Preserve frozen `PaymentRail` (`ONCHAIN | LIGHTNING | AUTO`) and `/v1/payments`
+- Workers: `sf.subscriptions.bill`, `sf.subscriptions.dunning`, `sf.installments.expire`
+- OpenAPI + JS/Python SDK parity; Satoshi Store 4-flow showcase
+
+### Acceptance criteria
+- [ ] Spec published; zero simulated financial success in production paths
+- [ ] NWC revoke/budget/offline → invoice-renewal fallback
+- [ ] Dunning days 1/3/5 + 7-day grace expiry
+- [ ] Layaway partials, overpay, FX policies, optimistic locking, cross-tenant isolation
+- [ ] `pnpm typecheck|lint|build|openapi:check|test` + Python SDK pytest + compose config clean
 
 ---
 

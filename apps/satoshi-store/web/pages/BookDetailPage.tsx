@@ -37,16 +37,26 @@ export function BookDetailPage({
           {book.priceSats.toLocaleString()} sats · ${book.priceUsd}
         </p>
         <div className="btn-row">
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => {
-              cart.add(book.sku, 1);
-              onAdded();
-            }}
-          >
-            Add to cart
-          </button>
+          {book.showcase === 'layaway' ? (
+            <Link className="btn btn--primary" to={`/layaway?sku=${book.sku}`}>
+              Start layaway
+            </Link>
+          ) : book.showcase === 'pay_per_chapter' ? (
+            <Link className="btn btn--primary" to={`/reader/${book.sku}`}>
+              Open reader
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => {
+                cart.add(book.sku, 1);
+                onAdded();
+              }}
+            >
+              Add to cart
+            </button>
+          )}
           <Link className="btn btn--ghost" to="/">
             Catalogue
           </Link>

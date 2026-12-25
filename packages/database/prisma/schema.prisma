@@ -161,6 +161,10 @@ model Merchant {
   auditLogs        AuditLog[]
   reconciliationRuns ReconciliationRun[]
   microCreditAccounts MicroCreditAccount[]
+  billingPlans        BillingPlan[]
+  paymentMandates     PaymentMandate[]
+  subscriptions       Subscription[]
+  installmentPlans    InstallmentPlan[]
 }
 
 model MerchantUser {
@@ -598,6 +602,224 @@ model ReconciliationDiscrepancy {
   paymentIntent PaymentIntent?    @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
 
   @@index([runId, status])
+  @@index([paymentIntentId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 11 — Universal Non-Custodial Payment Engine
+// Additive only. PaymentRail remains frozen ONCHAIN | LIGHTNING | AUTO.
+// ---------------------------------------------------------------------------
+
+/// Settlement networks for Mode 5 adapters (distinct from PaymentRail).
+enum SettlementNetwork {
+  BITCOIN_ONCHAIN
+  BITCOIN_LIGHTNING
+  USDT_EVM
+  USDC_EVM
+  USDT_TRON
+  USDC_SOLANA
+  USDT_TAPROOT_ASSETS
+}
+
+enum BillingPlanKind {
+  ONE_TIME
+  RECURRING
+  METERED
+  LAYAWAY
+}
+
+enum BillingInterval {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum MandateStatus {
+  ACTIVE
+  PAUSED
+  REVOKED
+  EXPIRED
+}
+
+enum MandatePeriod {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  PAUSED
+  CANCELLED
+  EXPIRED
+}
+
+enum InstallmentPlanStatus {
+  OPEN
+  PARTIALLY_PAID
+  COMPLETED
+  EXPIRED
+  CANCELLED
+}
+
+enum FxPolicy {
+  FIXED_CRYPTO_TARGET
+  FIAT_PEGGED_DYNAMIC
+  STABLECOIN_1_TO_1
+}
+
+/// Merchant billing template (one-time, recurring, metered, or layaway).
+model BillingPlan {
+  id                String           @id @default(cuid())
+  merchantId        String
+  name              String
+  description       String?
+  kind              BillingPlanKind
+  interval          BillingInterval?
+  amountMinor       BigInt
+  currency          String
+  defaultFxPolicy   FxPolicy         @default(FIAT_PEGGED_DYNAMIC)
+  gracePeriodDays   Int              @default(7)
+  active            Boolean          @default(true)
+  metadata          Json?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  merchant      Merchant       @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  subscriptions Subscription[]
+  installmentPlans InstallmentPlan[]
+
+  @@index([merchantId, active])
+}
+
+/// Customer NWC NIP-47 spending mandate — vault ref only, never raw secret.
+model PaymentMandate {
+  id                 String        @id @default(cuid())
+  merchantId         String
+  customerRef        String
+  /// Encrypted vault/KMS reference for nostr+walletconnect secret — never plaintext in API/logs
+  nwcSecretRef       String
+  /// Public relay / pubkey hints only (no secret)
+  nwcPubkeyHint      String?
+  maxAmountMsat      BigInt
+  period             MandatePeriod @default(MONTHLY)
+  spentMsatInPeriod  BigInt        @default(0)
+  periodStartedAt    DateTime      @default(now())
+  status             MandateStatus @default(ACTIVE)
+  expiresAt          DateTime?
+  metadata           Json?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  merchant      Merchant       @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  subscriptions Subscription[]
+
+  @@index([merchantId, customerRef])
+  @@index([merchantId, status])
+}
+
+model Subscription {
+  id                  String             @id @default(cuid())
+  merchantId          String
+  planId              String
+  customerRef         String
+  mandateId           String?
+  status              SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart  DateTime
+  currentPeriodEnd    DateTime
+  nextBillingAt       DateTime
+  dunningAttemptCount Int                @default(0)
+  graceEndsAt         DateTime?
+  cancelledAt         DateTime?
+  metadata            Json?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  plan     BillingPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  mandate  PaymentMandate?  @relation(fields: [mandateId], references: [id], onDelete: SetNull)
+  cycles   SubscriptionCycle[]
+
+  @@index([merchantId, status])
+  @@index([nextBillingAt])
+  @@index([mandateId])
+}
+
+model SubscriptionCycle {
+  id              String   @id @default(cuid())
+  subscriptionId  String
+  periodStart     DateTime
+  periodEnd       DateTime
+  /// Merchant payment intent for this cycle (invoice renewal or NWC-settled)
+  paymentIntentId String?
+  amountMinor     BigInt
+  currency        String
+  paidAt          DateTime?
+  nwcAttempted    Boolean  @default(false)
+  nwcSucceeded    Boolean  @default(false)
+  invoiceFallback Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, periodStart])
+  @@index([paymentIntentId])
+}
+
+model InstallmentPlan {
+  id                String                @id @default(cuid())
+  merchantId        String
+  planId            String?
+  customerRef       String
+  status            InstallmentPlanStatus @default(OPEN)
+  targetAmountMinor BigInt
+  currency          String
+  fxPolicy          FxPolicy              @default(FIAT_PEGGED_DYNAMIC)
+  targetMsat        BigInt
+  paidMsat          BigInt                @default(0)
+  paidMinor         BigInt                @default(0)
+  overpaidMsat      BigInt                @default(0)
+  feeMsatAccrued    BigInt                @default(0)
+  feeBps            Int                   @default(50)
+  expiresAt         DateTime?
+  /// Optimistic concurrency version
+  version           Int                   @default(0)
+  idempotencyKey    String
+  metadata          Json?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  merchant  Merchant             @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  plan      BillingPlan?         @relation(fields: [planId], references: [id], onDelete: SetNull)
+  payments  InstallmentPayment[]
+
+  @@unique([merchantId, idempotencyKey])
+  @@index([merchantId, status])
+  @@index([expiresAt])
+}
+
+model InstallmentPayment {
+  id                String   @id @default(cuid())
+  installmentPlanId String
+  paymentIntentId   String?
+  amountMinor       BigInt?
+  amountMsat        BigInt
+  feeMsat           BigInt   @default(0)
+  settled           Boolean  @default(false)
+  settledAt         DateTime?
+  idempotencyKey    String   @unique
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  installmentPlan InstallmentPlan @relation(fields: [installmentPlanId], references: [id], onDelete: Cascade)
+
+  @@index([installmentPlanId])
   @@index([paymentIntentId])
 }
 

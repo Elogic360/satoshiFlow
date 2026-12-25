@@ -9,10 +9,13 @@ import type { MerchantUserRole } from '@satoshiflow/validation';
 import type {
   ApiKeyRecord,
   AppStore,
+  BillingPlanRecord,
   BitcoinAttemptRecord,
   EnqueueOutboxStoreResult,
   FeeObligationRecord,
   IdempotencyRecord,
+  InstallmentPaymentRecord,
+  InstallmentPlanRecord,
   LedgerJournalRecord,
   LightningAttemptRecord,
   MerchantRecord,
@@ -22,11 +25,18 @@ import type {
   MicroCreditPendingTopupRecord,
   OutboxEventStoreRecord,
   PaymentIntentRecord,
+  PaymentMandateRecord,
+  SubscriptionCycleRecord,
+  SubscriptionRecord,
   WalletConfigRecord,
   WebhookDeliveryRecord,
   WebhookEndpointRecord,
 } from './types.js';
-import type { PaymentStatus } from '@satoshiflow/contracts';
+import type {
+  InstallmentPlanStatus,
+  PaymentStatus,
+  SubscriptionStatus,
+} from '@satoshiflow/contracts';
 
 const OPEN_FOR_EXPIRY: ReadonlySet<PaymentStatus> = new Set([
   'CREATED',
@@ -65,6 +75,13 @@ export class MemoryStore implements AppStore {
   readonly microCreditEntriesByIdempotency = new Map<string, string>();
   readonly microCreditPendingTopups = new Map<string, MicroCreditPendingTopupRecord>();
   readonly microCreditPendingTopupsByPayment = new Map<string, string>();
+  readonly billingPlans = new Map<string, BillingPlanRecord>();
+  readonly mandates = new Map<string, PaymentMandateRecord>();
+  readonly subscriptions = new Map<string, SubscriptionRecord>();
+  readonly subscriptionCycles = new Map<string, SubscriptionCycleRecord>();
+  readonly installmentPlans = new Map<string, InstallmentPlanRecord>();
+  readonly installmentPayments = new Map<string, InstallmentPaymentRecord>();
+  readonly installmentPaymentsByIdempotency = new Map<string, string>();
 
   async createMerchant(input: {
     name: string;
@@ -1015,6 +1032,305 @@ export class MemoryStore implements AppStore {
     runId: string,
   ): Promise<ReconciliationDiscrepancyRecord[]> {
     return [...this.reconciliationDiscrepancies.values()].filter((d) => d.runId === runId);
+  }
+
+  // --- Phase 11 billing ---
+
+  async createBillingPlan(
+    record: Omit<BillingPlanRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<BillingPlanRecord> {
+    const now = new Date();
+    const created: BillingPlanRecord = { ...record, createdAt: now, updatedAt: now };
+    this.billingPlans.set(created.id, created);
+    return created;
+  }
+
+  async getBillingPlan(merchantId: string, id: string): Promise<BillingPlanRecord | null> {
+    const plan = this.billingPlans.get(id);
+    if (!plan || plan.merchantId !== merchantId) return null;
+    return plan;
+  }
+
+  async listBillingPlans(
+    merchantId: string,
+    options?: { activeOnly?: boolean },
+  ): Promise<BillingPlanRecord[]> {
+    return [...this.billingPlans.values()].filter(
+      (p) => p.merchantId === merchantId && (!options?.activeOnly || p.active),
+    );
+  }
+
+  async updateBillingPlan(
+    merchantId: string,
+    id: string,
+    patch: Partial<
+      Omit<
+        BillingPlanRecord,
+        'id' | 'merchantId' | 'createdAt' | 'updatedAt' | 'kind' | 'amountMinor' | 'currency'
+      >
+    >,
+  ): Promise<BillingPlanRecord | null> {
+    const existing = await this.getBillingPlan(merchantId, id);
+    if (!existing) return null;
+    const updated: BillingPlanRecord = { ...existing, ...patch, updatedAt: new Date() };
+    this.billingPlans.set(id, updated);
+    return updated;
+  }
+
+  async deleteBillingPlan(merchantId: string, id: string): Promise<boolean> {
+    const existing = await this.getBillingPlan(merchantId, id);
+    if (!existing) return false;
+    // Soft-delete: mark inactive
+    await this.updateBillingPlan(merchantId, id, { active: false });
+    return true;
+  }
+
+  async createMandate(
+    record: Omit<PaymentMandateRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<PaymentMandateRecord> {
+    const now = new Date();
+    const created: PaymentMandateRecord = { ...record, createdAt: now, updatedAt: now };
+    this.mandates.set(created.id, created);
+    return created;
+  }
+
+  async getMandate(merchantId: string, id: string): Promise<PaymentMandateRecord | null> {
+    const m = this.mandates.get(id);
+    if (!m || m.merchantId !== merchantId) return null;
+    return m;
+  }
+
+  async listMandates(merchantId: string): Promise<PaymentMandateRecord[]> {
+    return [...this.mandates.values()].filter((m) => m.merchantId === merchantId);
+  }
+
+  async updateMandate(
+    merchantId: string,
+    id: string,
+    patch: Partial<
+      Omit<PaymentMandateRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt' | 'nwcSecretRef'>
+    >,
+  ): Promise<PaymentMandateRecord | null> {
+    const existing = await this.getMandate(merchantId, id);
+    if (!existing) return null;
+    const updated: PaymentMandateRecord = { ...existing, ...patch, updatedAt: new Date() };
+    this.mandates.set(id, updated);
+    return updated;
+  }
+
+  async createSubscription(
+    record: Omit<SubscriptionRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<SubscriptionRecord> {
+    const now = new Date();
+    const created: SubscriptionRecord = { ...record, createdAt: now, updatedAt: now };
+    this.subscriptions.set(created.id, created);
+    return created;
+  }
+
+  async getSubscription(merchantId: string, id: string): Promise<SubscriptionRecord | null> {
+    const s = this.subscriptions.get(id);
+    if (!s || s.merchantId !== merchantId) return null;
+    return s;
+  }
+
+  async getSubscriptionById(id: string): Promise<SubscriptionRecord | null> {
+    return this.subscriptions.get(id) ?? null;
+  }
+
+  async listSubscriptions(
+    merchantId: string,
+    options?: { status?: SubscriptionStatus },
+  ): Promise<SubscriptionRecord[]> {
+    return [...this.subscriptions.values()].filter(
+      (s) => s.merchantId === merchantId && (!options?.status || s.status === options.status),
+    );
+  }
+
+  async updateSubscription(
+    merchantId: string,
+    id: string,
+    patch: Partial<Omit<SubscriptionRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<SubscriptionRecord | null> {
+    const existing = await this.getSubscription(merchantId, id);
+    if (!existing) return null;
+    const updated: SubscriptionRecord = { ...existing, ...patch, updatedAt: new Date() };
+    this.subscriptions.set(id, updated);
+    return updated;
+  }
+
+  async listSubscriptionsDueForBilling(now: Date): Promise<SubscriptionRecord[]> {
+    return [...this.subscriptions.values()].filter(
+      (s) =>
+        (s.status === 'ACTIVE' || s.status === 'TRIALING') &&
+        s.nextBillingAt.getTime() <= now.getTime(),
+    );
+  }
+
+  async listSubscriptionsInDunning(now: Date): Promise<SubscriptionRecord[]> {
+    return [...this.subscriptions.values()].filter(
+      (s) =>
+        s.status === 'PAST_DUE' &&
+        s.graceEndsAt !== null &&
+        s.graceEndsAt.getTime() >= now.getTime(),
+    );
+  }
+
+  async createSubscriptionCycle(
+    record: Omit<SubscriptionCycleRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<SubscriptionCycleRecord> {
+    const now = new Date();
+    const created: SubscriptionCycleRecord = { ...record, createdAt: now, updatedAt: now };
+    this.subscriptionCycles.set(created.id, created);
+    return created;
+  }
+
+  async updateSubscriptionCycle(
+    id: string,
+    patch: Partial<
+      Omit<SubscriptionCycleRecord, 'id' | 'subscriptionId' | 'createdAt' | 'updatedAt'>
+    >,
+  ): Promise<SubscriptionCycleRecord | null> {
+    const existing = this.subscriptionCycles.get(id);
+    if (!existing) return null;
+    const updated: SubscriptionCycleRecord = { ...existing, ...patch, updatedAt: new Date() };
+    this.subscriptionCycles.set(id, updated);
+    return updated;
+  }
+
+  async listSubscriptionCycles(subscriptionId: string): Promise<SubscriptionCycleRecord[]> {
+    return [...this.subscriptionCycles.values()]
+      .filter((c) => c.subscriptionId === subscriptionId)
+      .sort((a, b) => a.periodStart.getTime() - b.periodStart.getTime());
+  }
+
+  async createInstallmentPlan(
+    record: Omit<InstallmentPlanRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<InstallmentPlanRecord> {
+    const now = new Date();
+    const created: InstallmentPlanRecord = { ...record, createdAt: now, updatedAt: now };
+    this.installmentPlans.set(created.id, created);
+    return created;
+  }
+
+  async getInstallmentPlan(
+    merchantId: string,
+    id: string,
+  ): Promise<InstallmentPlanRecord | null> {
+    const p = this.installmentPlans.get(id);
+    if (!p || p.merchantId !== merchantId) return null;
+    return p;
+  }
+
+  async getInstallmentPlanById(id: string): Promise<InstallmentPlanRecord | null> {
+    return this.installmentPlans.get(id) ?? null;
+  }
+
+  async getInstallmentPlanByIdempotency(
+    merchantId: string,
+    idempotencyKey: string,
+  ): Promise<InstallmentPlanRecord | null> {
+    return (
+      [...this.installmentPlans.values()].find(
+        (p) => p.merchantId === merchantId && p.idempotencyKey === idempotencyKey,
+      ) ?? null
+    );
+  }
+
+  async listInstallmentPlans(
+    merchantId: string,
+    options?: { status?: InstallmentPlanStatus },
+  ): Promise<InstallmentPlanRecord[]> {
+    return [...this.installmentPlans.values()].filter(
+      (p) => p.merchantId === merchantId && (!options?.status || p.status === options.status),
+    );
+  }
+
+  async updateInstallmentPlan(
+    merchantId: string,
+    id: string,
+    patch: Partial<
+      Omit<
+        InstallmentPlanRecord,
+        'id' | 'merchantId' | 'createdAt' | 'updatedAt' | 'idempotencyKey'
+      >
+    >,
+    expectedVersion?: number,
+  ): Promise<InstallmentPlanRecord | null> {
+    const existing = await this.getInstallmentPlan(merchantId, id);
+    if (!existing) return null;
+    if (expectedVersion !== undefined && existing.version !== expectedVersion) {
+      return null;
+    }
+    const updated: InstallmentPlanRecord = {
+      ...existing,
+      ...patch,
+      version: (patch.version !== undefined ? patch.version : existing.version + 1),
+      updatedAt: new Date(),
+    };
+    this.installmentPlans.set(id, updated);
+    return updated;
+  }
+
+  async listExpirableInstallmentPlans(now: Date): Promise<InstallmentPlanRecord[]> {
+    return [...this.installmentPlans.values()].filter(
+      (p) =>
+        (p.status === 'OPEN' || p.status === 'PARTIALLY_PAID') &&
+        p.expiresAt !== null &&
+        p.expiresAt.getTime() <= now.getTime(),
+    );
+  }
+
+  async createInstallmentPayment(
+    record: Omit<InstallmentPaymentRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<InstallmentPaymentRecord> {
+    const now = new Date();
+    const created: InstallmentPaymentRecord = { ...record, createdAt: now, updatedAt: now };
+    this.installmentPayments.set(created.id, created);
+    this.installmentPaymentsByIdempotency.set(created.idempotencyKey, created.id);
+    return created;
+  }
+
+  async getInstallmentPayment(
+    merchantId: string,
+    id: string,
+  ): Promise<InstallmentPaymentRecord | null> {
+    const payment = this.installmentPayments.get(id);
+    if (!payment) return null;
+    const plan = this.installmentPlans.get(payment.installmentPlanId);
+    if (!plan || plan.merchantId !== merchantId) return null;
+    return payment;
+  }
+
+  async getInstallmentPaymentByIdempotency(
+    idempotencyKey: string,
+  ): Promise<InstallmentPaymentRecord | null> {
+    const id = this.installmentPaymentsByIdempotency.get(idempotencyKey);
+    if (!id) return null;
+    return this.installmentPayments.get(id) ?? null;
+  }
+
+  async listInstallmentPayments(
+    installmentPlanId: string,
+  ): Promise<InstallmentPaymentRecord[]> {
+    return [...this.installmentPayments.values()]
+      .filter((p) => p.installmentPlanId === installmentPlanId)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
+  async updateInstallmentPayment(
+    id: string,
+    patch: Partial<
+      Omit<
+        InstallmentPaymentRecord,
+        'id' | 'installmentPlanId' | 'createdAt' | 'updatedAt' | 'idempotencyKey'
+      >
+    >,
+  ): Promise<InstallmentPaymentRecord | null> {
+    const existing = this.installmentPayments.get(id);
+    if (!existing) return null;
+    const updated: InstallmentPaymentRecord = { ...existing, ...patch, updatedAt: new Date() };
+    this.installmentPayments.set(id, updated);
+    return updated;
   }
 
   async ping(): Promise<boolean> {

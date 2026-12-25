@@ -11,7 +11,11 @@ from satoshiflow.resources.fee_obligations import FeeObligationsResource
 from satoshiflow.resources.ledger import LedgerResource
 from satoshiflow.resources.microcredits import MicrocreditsResource
 from satoshiflow.resources.payments import PaymentsResource
+from satoshiflow.resources.installment_plans import InstallmentPlansResource
+from satoshiflow.resources.mandates import MandatesResource
+from satoshiflow.resources.plans import PlansResource
 from satoshiflow.resources.reconciliation import ReconciliationResource
+from satoshiflow.resources.subscriptions import SubscriptionsResource
 from satoshiflow.resources.webhooks import WebhooksResource
 from satoshiflow.types import LIVE_BASE_URL, SANDBOX_BASE_URL, SatoshiFlowEnvironment
 from satoshiflow.webhooks import construct_event, verify_webhook_signature
@@ -71,6 +75,10 @@ class SatoshiFlowClient:
         self.microcredits = MicrocreditsResource(self.http)
         self.ledger = LedgerResource(self.http)
         self.reconciliation = ReconciliationResource(self.http)
+        self.plans = PlansResource(self.http)
+        self.mandates = MandatesResource(self.http)
+        self.subscriptions = SubscriptionsResource(self.http)
+        self.installment_plans = InstallmentPlansResource(self.http)
 
     def get_base_url(self) -> str:
         return self.base_url
