@@ -86,7 +86,7 @@ pnpm --filter @satoshiflow/worker start      # after build, or via tsx
 
 Health: `GET /healthz` · Ready: `GET /readyz` · Metrics: `GET /metrics` (production requires `Authorization: Bearer $METRICS_SCRAPE_TOKEN`). Worker scrapes: `WORKER_METRICS_PORT` (default `9464`).
 
-`main()` on the worker consumes `sf.webhooks.deliver`. On-chain confirmation, Lightning settlement, outbox relay, and expiry consumers start through `startWorkerRuntime` once a shared store is injected.
+`main()` starts all five workers via `startWorkerRuntime`: `sf.webhooks.deliver`, `sf.onchain.watch`, `sf.lightning.watch`, `sf.outbox.relay`, and `sf.payments.expire`, with graceful `SIGINT`/`SIGTERM` shutdown and metrics on `WORKER_METRICS_PORT`.
 
 `POST /v1/payments/:id/confirm` always returns **SIMULATION_DISABLED** outside lab simulation flags (forbidden in production/mainnet).
 
