@@ -31,7 +31,13 @@ interface Gauge {
 
 function labelKey(labels: Record<string, string>): string {
   const keys = Object.keys(labels).sort();
-  return keys.map((k) => `${k}=${labels[k] ?? ''}`).join(',');
+  return JSON.stringify(keys.map((k) => [k, labels[k] ?? '']));
+}
+
+function labelsFromKey(key: string): Record<string, string> {
+  if (!key) return {};
+  const pairs = JSON.parse(key) as [string, string][];
+  return Object.fromEntries(pairs);
 }
 
 function escapeLabel(value: string): string {
@@ -115,9 +121,13 @@ export class MetricsRegistry {
     }
     obs.sum += value;
     obs.count += 1;
+    // Store non-cumulative bucket hits; renderPrometheus accumulates once.
     for (let i = 0; i < h.buckets.length; i++) {
-      if (value <= h.buckets[i]!) {
+      const upper = h.buckets[i]!;
+      const lower = i === 0 ? Number.NEGATIVE_INFINITY : h.buckets[i - 1]!;
+      if (value > lower && value <= upper) {
         obs.counts[i] = (obs.counts[i] ?? 0) + 1;
+        break;
       }
     }
   }
@@ -201,15 +211,7 @@ export class MetricsRegistry {
         lines.push(`${c.name} 0`);
       } else {
         for (const [key, value] of c.values) {
-          const labels = Object.fromEntries(
-            key.length === 0
-              ? []
-              : key.split(',').map((pair) => {
-                  const idx = pair.indexOf('=');
-                  return [pair.slice(0, idx), pair.slice(idx + 1)] as [string, string];
-                }),
-          );
-          lines.push(`${c.name}${formatLabels(labels)} ${value}`);
+          lines.push(`${c.name}${formatLabels(labelsFromKey(key))} ${value}`);
         }
       }
     }
@@ -218,14 +220,7 @@ export class MetricsRegistry {
       lines.push(`# HELP ${h.name} ${h.help}`);
       lines.push(`# TYPE ${h.name} histogram`);
       for (const [key, obs] of h.observations) {
-        const baseLabels = Object.fromEntries(
-          key.length === 0
-            ? []
-            : key.split(',').map((pair) => {
-                const idx = pair.indexOf('=');
-                return [pair.slice(0, idx), pair.slice(idx + 1)] as [string, string];
-              }),
-        );
+        const baseLabels = labelsFromKey(key);
         let cumulative = 0;
         for (let i = 0; i < h.buckets.length; i++) {
           cumulative += obs.counts[i] ?? 0;
@@ -248,15 +243,7 @@ export class MetricsRegistry {
         lines.push(`${g.name} 0`);
       } else {
         for (const [key, value] of g.values) {
-          const labels = Object.fromEntries(
-            key.length === 0
-              ? []
-              : key.split(',').map((pair) => {
-                  const idx = pair.indexOf('=');
-                  return [pair.slice(0, idx), pair.slice(idx + 1)] as [string, string];
-                }),
-          );
-          lines.push(`${g.name}${formatLabels(labels)} ${value}`);
+          lines.push(`${g.name}${formatLabels(labelsFromKey(key))} ${value}`);
         }
       }
     }

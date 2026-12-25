@@ -73,15 +73,31 @@ export async function checkRedis(
   }
 }
 
+export function bitcoinNetworkToChain(network: string): string {
+  if (network === 'mainnet') return 'main';
+  if (network === 'testnet') return 'test';
+  return network;
+}
+
 export async function checkBitcoinRpc(
   getInfo: (() => Promise<{ chain?: string }>) | null | undefined,
+  options?: { expectedChain?: string; timeoutMs?: number },
 ): Promise<DependencyCheck> {
   if (!getInfo) {
     return { name: 'bitcoin_rpc', status: 'skipped', detail: 'not_configured' };
   }
   const started = Date.now();
+  const timeoutMs = options?.timeoutMs ?? 3_000;
   try {
-    const info = await getInfo();
+    const info = await withTimeout(getInfo(), timeoutMs);
+    if (options?.expectedChain && info.chain && info.chain !== options.expectedChain) {
+      return {
+        name: 'bitcoin_rpc',
+        status: 'error',
+        latency_ms: Date.now() - started,
+        detail: `chain_mismatch expected=${options.expectedChain} got=${info.chain}`,
+      };
+    }
     return {
       name: 'bitcoin_rpc',
       status: 'ok',
@@ -98,26 +114,36 @@ export async function checkBitcoinRpc(
   }
 }
 
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('TimeoutError')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function assembleReadiness(
   service: string,
   checks: DependencyCheck[],
   options?: { requireBitcoinRpc?: boolean },
 ): ReadinessResult {
-  const required = checks.filter((c) => {
-    if (c.name === 'bitcoin_rpc' && !options?.requireBitcoinRpc) {
-      return c.status !== 'skipped';
-    }
-    return c.name === 'postgres' || c.name === 'redis' || c.name === 'bitcoin_rpc';
-  });
-
-  const failed = required.some((c) => c.status === 'error');
-  // Postgres + Redis are always required when present in the check list.
   const coreFailed = checks
     .filter((c) => c.name === 'postgres' || c.name === 'redis')
     .some((c) => c.status === 'error');
 
+  const bitcoin = checks.find((c) => c.name === 'bitcoin_rpc');
+  const bitcoinFailed = Boolean(
+    options?.requireBitcoinRpc && bitcoin && bitcoin.status !== 'ok',
+  );
+
   return {
-    status: coreFailed || failed ? 'not_ready' : 'ready',
+    status: coreFailed || bitcoinFailed ? 'not_ready' : 'ready',
     service,
     checks,
   };

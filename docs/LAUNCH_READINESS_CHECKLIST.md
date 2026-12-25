@@ -78,8 +78,8 @@ Expect scrapeable `GET /metrics`, `/healthz` p95 low locally, error rate &lt; 5%
 | --- | --- |
 | Liveness | `GET /healthz` (aliases: `/health`, `/health/live`) |
 | Readiness | `GET /readyz` — Postgres, Redis, optional Bitcoin RPC (required in production) |
-| Metrics | `GET /metrics` — Prometheus text (HTTP, payments by rail, fees, webhooks, outbox lag, recon mismatches) |
-| Correlation | `x-request-id` / `x-correlation-id` on HTTP, logs, webhook deliveries |
+| Metrics | `GET /metrics` — Prometheus text; production requires `METRICS_SCRAPE_TOKEN`. Worker process exposes its own registry on `WORKER_METRICS_PORT` |
+| Correlation | `x-request-id` and `x-correlation-id` on HTTP responses, logs, and webhook deliveries |
 | Redaction | Pino paths in `@satoshiflow/observability` — no macaroons/passwords/API keys |
 
 ---

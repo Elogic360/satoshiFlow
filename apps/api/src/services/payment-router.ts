@@ -108,6 +108,7 @@ export class PaymentRouter {
     if (!payment || payment.merchantId !== notice.merchantId) {
       throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Payment not found' });
     }
+    const alreadyConfirmed = payment.status === 'PAID' || payment.status === 'ACCOUNTED';
 
     const rails = this.orchestrationRails(payment.rail);
     let supersededRail: 'ONCHAIN' | 'LIGHTNING' | null = null;
@@ -140,7 +141,10 @@ export class PaymentRouter {
     await this.emitCheckoutEvent(patched, notice.toStatus, notice.evidenceId, notice.details);
     await this.enqueueOutboxTransition(patched, payment.status, notice);
 
-    if (notice.toStatus === 'PAID' || notice.toStatus === 'ACCOUNTED') {
+    if (
+      !alreadyConfirmed &&
+      (notice.toStatus === 'PAID' || notice.toStatus === 'ACCOUNTED')
+    ) {
       metrics.recordPaymentIntent('confirmed', notice.winningRail);
     }
 

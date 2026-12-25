@@ -25,13 +25,18 @@ export interface ReadinessDeps {
   pingRedis?: (() => Promise<boolean>) | null;
   bitcoinRpcInfo?: (() => Promise<{ chain?: string }>) | null;
   requireBitcoinRpc?: boolean;
+  expectedBitcoinChain?: string;
+  bitcoinRpcTimeoutMs?: number;
 }
 
 export async function getReadinessStatus(deps: ReadinessDeps): Promise<ReadinessResult> {
   const checks: DependencyCheck[] = [
     await checkPostgres(deps.pingStore),
-    await checkRedis(deps.pingRedis ?? (async () => true)),
-    await checkBitcoinRpc(deps.bitcoinRpcInfo ?? null),
+    await checkRedis(deps.pingRedis ?? (async () => false)),
+    await checkBitcoinRpc(deps.bitcoinRpcInfo ?? null, {
+      ...(deps.expectedBitcoinChain ? { expectedChain: deps.expectedBitcoinChain } : {}),
+      timeoutMs: deps.bitcoinRpcTimeoutMs ?? 3_000,
+    }),
   ];
   return assembleReadiness('satoshiflow-api', checks, {
     requireBitcoinRpc: deps.requireBitcoinRpc ?? false,

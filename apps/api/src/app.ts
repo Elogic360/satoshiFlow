@@ -5,11 +5,15 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { loadConfig, parseCorsAllowedOrigins, type AppConfig } from '@satoshiflow/config';
 import { SatoshiFlowError, SimulationDisabledError } from '@satoshiflow/contracts';
 import {
+  CORRELATION_ID_HEADER,
   REQUEST_ID_HEADER,
+  bindCorrelationId,
+  bitcoinNetworkToChain,
   buildPinoRedactOptions,
   metrics,
   resolveRequestId,
 } from '@satoshiflow/observability';
+import { timingSafeEqual } from 'node:crypto';
 import {
   createApiKeyRequestSchema,
   createMicroCreditAccountRequestSchema,
@@ -56,6 +60,7 @@ import { OutboxWriter } from './services/outbox-writer.js';
 import { ReconciliationEngine } from './services/reconciliation-engine.js';
 import { registerCheckoutRoutes } from './routes/checkout-events.js';
 import { MemoryStore } from './store/memory-store.js';
+import { createLiveProbes, type LiveProbeHandles } from './readiness-probes.js';
 import type { AppStore } from './store/types.js';
 import type { Queue } from 'bullmq';
 import { buildOpenApiDocument } from './openapi.js';
@@ -81,6 +86,9 @@ export interface BuildAppOptions {
   lightningMerchantNode?: LightningNodeClient | null;
   eventBus?: CheckoutEventBus | null;
   logger?: boolean | object;
+  /** Override live dependency probes (tests inject healthy pings). */
+  pingPostgres?: () => Promise<boolean>;
+  pingRedis?: () => Promise<boolean>;
 }
 
 export interface AppServices {
@@ -215,7 +223,8 @@ export async function buildApp(
             redact: buildPinoRedactOptions(),
           }
         : options.logger,
-    genReqId: (req) => resolveRequestId(req.headers[REQUEST_ID_HEADER]),
+    genReqId: (req) =>
+      resolveRequestId(req.headers[REQUEST_ID_HEADER], req.headers[CORRELATION_ID_HEADER]),
     requestIdHeader: REQUEST_ID_HEADER,
   });
 
@@ -237,9 +246,16 @@ export async function buildApp(
       'Authorization',
       'Idempotency-Key',
       'X-Request-Id',
+      'X-Correlation-Id',
       'X-Api-Key',
     ],
-    exposedHeaders: ['X-Request-Id', 'Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'],
+    exposedHeaders: [
+      'X-Request-Id',
+      'X-Correlation-Id',
+      'Retry-After',
+      'X-RateLimit-Limit',
+      'X-RateLimit-Remaining',
+    ],
     credentials: false,
     maxAge: 600,
   });
@@ -258,7 +274,9 @@ export async function buildApp(
   await app.register(idempotencyPlugin, { store });
 
   app.addHook('onRequest', async (request, reply) => {
+    bindCorrelationId(request.id);
     reply.header(REQUEST_ID_HEADER, request.id);
+    reply.header(CORRELATION_ID_HEADER, request.id);
     (request as { __metricsStart?: bigint }).__metricsStart = process.hrtime.bigint();
   });
 
@@ -266,10 +284,7 @@ export async function buildApp(
     const start = (request as { __metricsStart?: bigint }).__metricsStart;
     const durationSeconds =
       start !== undefined ? Number(process.hrtime.bigint() - start) / 1e9 : 0;
-    const route =
-      (request.routeOptions?.url as string | undefined) ??
-      request.url.split('?')[0] ??
-      'unknown';
+    const route = (request.routeOptions?.url as string | undefined) ?? 'unmatched';
     metrics.recordHttpRequest(request.method, route, reply.statusCode, durationSeconds);
   });
 
@@ -280,10 +295,19 @@ export async function buildApp(
   app.get('/health/live', async () => getHealthStatus());
   app.get('/health', async () => getHealthStatus());
 
+  const useLiveProbes = config.env.NODE_ENV !== 'test' && !options.pingPostgres && !options.pingRedis;
+  let liveProbes: LiveProbeHandles | null = null;
+  if (useLiveProbes) {
+    liveProbes = createLiveProbes({
+      databaseUrl: config.env.DATABASE_URL,
+      redisUrl: config.env.REDIS_URL,
+    });
+  }
+
   const runReadiness = async () =>
     getReadinessStatus({
-      pingStore: () => store.ping(),
-      pingRedis: async () => Boolean(config.env.REDIS_URL),
+      pingStore: options.pingPostgres ?? (liveProbes ? liveProbes.pingPostgres : () => store.ping()),
+      pingRedis: options.pingRedis ?? (liveProbes ? liveProbes.pingRedis : async () => true),
       bitcoinRpcInfo: bitcoinRpc
         ? async () => {
             const info = await bitcoinRpc.getblockchaininfo();
@@ -291,7 +315,21 @@ export async function buildApp(
           }
         : null,
       requireBitcoinRpc: config.isProduction,
+      expectedBitcoinChain: bitcoinNetworkToChain(config.env.BITCOIN_NETWORK),
+      bitcoinRpcTimeoutMs: 3_000,
     });
+
+  const legacyReady = (result: Awaited<ReturnType<typeof runReadiness>>) => {
+    const byName = Object.fromEntries(result.checks.map((check) => [check.name, check.status === 'ok']));
+    return {
+      status: result.status === 'ready' ? 'ready' : 'not_ready',
+      checks: {
+        store: byName['postgres'] === true,
+        postgres: byName['postgres'] === true,
+        redis: byName['redis'] === true,
+      },
+    };
+  };
 
   app.get('/readyz', async (_req, reply) => {
     const result = await runReadiness();
@@ -302,20 +340,36 @@ export async function buildApp(
   });
   app.get('/health/ready', async (_req, reply) => {
     const result = await runReadiness();
+    const body = legacyReady(result);
     if (result.status !== 'ready') {
-      return reply.status(503).send(result);
+      return reply.status(503).send(body);
     }
-    return result;
+    return body;
   });
   app.get('/ready', async (_req, reply) => {
     const result = await runReadiness();
     if (result.status !== 'ready') {
-      return reply.status(503).send(result);
+      return reply.status(503).send({ status: 'not_ready' });
     }
-    return result;
+    return { status: 'ready' };
   });
 
-  app.get('/metrics', async (_req, reply) => {
+  app.get('/metrics', async (request, reply) => {
+    const requiredToken = config.env.METRICS_SCRAPE_TOKEN;
+    if (requiredToken) {
+      const header = request.headers.authorization;
+      const presented =
+        typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : '';
+      if (!safeEqual(presented, requiredToken)) {
+        return reply.status(401).send({
+          error: { code: 'UNAUTHORIZED', message: 'Metrics scrape token required', request_id: request.id },
+        });
+      }
+    } else if (config.isProduction) {
+      return reply.status(401).send({
+        error: { code: 'UNAUTHORIZED', message: 'Metrics scrape token required', request_id: request.id },
+      });
+    }
     reply.header('content-type', 'text/plain; version=0.0.4; charset=utf-8');
     return metrics.renderPrometheus();
   });
@@ -527,12 +581,37 @@ export async function buildApp(
       return;
     }
     const body = createPaymentRequestSchema.parse(request.body);
-    const payment = await paymentRouter.createPayment(
-      request.auth!.merchantId,
-      body,
-      request.idempotencyKey!,
-    );
-    return reply.status(201).send(payment);
+    const merchantId = request.auth!.merchantId;
+    const scope = `merchant:${merchantId}:payments`;
+    const lockKey = `${scope}:${request.idempotencyKey!}`;
+    const outcome = await store.runExclusive(lockKey, async () => {
+      const existing = await store.getIdempotency(scope, request.idempotencyKey!);
+      if (existing) {
+        if (existing.requestHash !== request.idempotencyRequestHash) {
+          throw new SatoshiFlowError({
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'Idempotency-Key reused with a different request payload',
+            statusCode: 409,
+          });
+        }
+        return { statusCode: existing.statusCode, body: existing.responseJson };
+      }
+      const payment = await paymentRouter.createPayment(
+        merchantId,
+        body,
+        request.idempotencyKey!,
+      );
+      await store.putIdempotency({
+        scope,
+        key: request.idempotencyKey!,
+        requestHash: request.idempotencyRequestHash!,
+        responseJson: payment,
+        statusCode: 201,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      });
+      return { statusCode: 201, body: payment };
+    });
+    return reply.status(outcome.statusCode).send(outcome.body);
   });
 
   app.get('/v1/payments/:id', {
@@ -677,6 +756,23 @@ export async function buildApp(
       fee_node_pubkey: result.feeNodePubkey,
       status: result.obligation.status,
     });
+  });
+
+  app.post('/v1/fee-obligations/:id/refresh-settlement', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    const obligation = await lightningRail.refreshFeeObligationSettlement(
+      request.auth!.merchantId,
+      id,
+    );
+    return {
+      fee_obligation_id: obligation.id,
+      amount_sats: obligation.amountSats.toString(),
+      status: obligation.status,
+      paid_at: obligation.paidAt?.toISOString() ?? null,
+      payment_hash: obligation.settlementPaymentHash,
+    };
   });
 
   // --- Micro-credits (L402 prepaid metering) ---
@@ -876,6 +972,9 @@ export async function buildApp(
 
   app.addHook('onClose', async () => {
     await eventBus.close();
+    if (liveProbes) {
+      await liveProbes.close();
+    }
   });
 
   const services: AppServices = {
@@ -896,6 +995,15 @@ export async function buildApp(
   };
   Object.defineProperty(app, 'services', { value: services, enumerable: true });
   return app as unknown as FastifyInstance & { services: AppServices };
+}
+
+function safeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  if (a.length !== b.length) {
+    return false;
+  }
+  return timingSafeEqual(a, b);
 }
 
 function assertFinanceRole(role: string | undefined): void {

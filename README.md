@@ -27,7 +27,7 @@ Interactive walkthrough: [SatoshiFlow UI/UX canvas](https://cursor.com/canvas/st
 ```
 apps/
   api/              # Fastify /v1 — auth, payments, wallets, webhooks, /metrics, /healthz, /readyz
-  worker/           # BullMQ: on-chain confirmations, LN settlement, outbox relay, webhooks, expiry
+  worker/           # BullMQ webhook consumer + /metrics; settlement queues start with injected stores
   checkout/         # Hosted checkout UI (SSE; no simulate-pay)
   dashboard/        # Merchant portal + developer docs surface
   satoshi-store/    # Phase 9 bookshop demo — sdk-js + HMAC webhooks only
@@ -84,7 +84,9 @@ pnpm --filter @satoshiflow/api start:dev
 pnpm --filter @satoshiflow/worker start      # after build, or via tsx
 ```
 
-Health: `GET /healthz` · Ready: `GET /readyz` · Metrics: `GET /metrics`
+Health: `GET /healthz` · Ready: `GET /readyz` · Metrics: `GET /metrics` (production requires `Authorization: Bearer $METRICS_SCRAPE_TOKEN`). Worker scrapes: `WORKER_METRICS_PORT` (default `9464`).
+
+`main()` starts all five workers via `startWorkerRuntime`: `sf.webhooks.deliver`, `sf.onchain.watch`, `sf.lightning.watch`, `sf.outbox.relay`, and `sf.payments.expire`, with graceful `SIGINT`/`SIGTERM` shutdown and metrics on `WORKER_METRICS_PORT`.
 
 `POST /v1/payments/:id/confirm` always returns **SIMULATION_DISABLED** outside lab simulation flags (forbidden in production/mainnet).
 

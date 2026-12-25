@@ -38,4 +38,33 @@ describe('@satoshiflow/observability health', () => {
     expect(result.checks.every((c) => c.status === 'ok')).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/password|macaroon|secret/i);
   });
+
+  it('fails required bitcoin rpc when skipped or chain mismatches', async () => {
+    const skipped = assembleReadiness(
+      'satoshiflow-api',
+      [
+        await checkPostgres(async () => true),
+        await checkRedis(async () => true),
+        await checkBitcoinRpc(null),
+      ],
+      { requireBitcoinRpc: true },
+    );
+    expect(skipped.status).toBe('not_ready');
+
+    const mismatch = await checkBitcoinRpc(async () => ({ chain: 'test' }), {
+      expectedChain: 'main',
+    });
+    expect(mismatch.status).toBe('error');
+  });
+
+  it('does not fail readiness on optional bitcoin rpc errors', async () => {
+    const checks = [
+      await checkPostgres(async () => true),
+      await checkRedis(async () => true),
+      await checkBitcoinRpc(async () => {
+        throw new Error('rpc down');
+      }),
+    ];
+    expect(assembleReadiness('satoshiflow-api', checks).status).toBe('ready');
+  });
 });

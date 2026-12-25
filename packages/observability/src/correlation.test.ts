@@ -10,6 +10,7 @@ describe('@satoshiflow/observability correlation', () => {
     expect(resolveRequestId('req_abc12345')).toBe('req_abc12345');
     expect(resolveRequestId('short')).toMatch(/^req_/);
     expect(resolveRequestId('x'.repeat(200))).toMatch(/^req_/);
+    expect(resolveRequestId(undefined, 'corr_abc12345')).toBe('corr_abc12345');
   });
 
   it('exposes matching request_id and correlation_id', () => {
