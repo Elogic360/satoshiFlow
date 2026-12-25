@@ -54,12 +54,15 @@ Legend:
 
 | Document | Status |
 | --- | --- |
+| [architecture/UIUX_FLOW_AND_DIAGRAMS.md](./architecture/UIUX_FLOW_AND_DIAGRAMS.md) | **Implemented (doc)** — four-stage UI/UX walkthrough, route/API tables, Mermaid architecture diagrams |
 | [architecture/PROJECT_STATUS.md](./architecture/PROJECT_STATUS.md) | **Implemented (doc)** — honest build status |
 | [architecture/IMPLEMENTATION_ROADMAP.md](./architecture/IMPLEMENTATION_ROADMAP.md) | **Target / Planned** — Phases 0–10 gates |
 | [architecture/SYSTEM_ARCHITECTURE.md](./architecture/SYSTEM_ARCHITECTURE.md) | **Target / Planned** — Fastify/Prisma/Redis/OTel/regtest topology |
 | [architecture/PAYMENT_STATE_MACHINES.md](./architecture/PAYMENT_STATE_MACHINES.md) | **Target / Planned** — frozen states (prototype incomplete) |
 | [architecture/INTEGRATION_CONTRACTS.md](./architecture/INTEGRATION_CONTRACTS.md) | **Target / Planned** — frozen shared contracts for parallel agents |
 | [architecture/ARCHITECTURE.md](./architecture/ARCHITECTURE.md) | **Historical** — early synthesis; superseded by Phase 0 architecture set |
+
+Interactive canvas: [SatoshiFlow UI/UX flow](https://cursor.com/canvas/store-555d1136-4413-4618-9f47-a4352d8eaf02/a62048a3-9ff8-4e2e-80d2-33f98924eb10) · Notion: [UI/UX Flow & System Architecture](https://app.notion.com/p/43fecb6b6c1f81b1aac0e05a2c97eea0)
 
 ---
 
@@ -70,8 +73,10 @@ Legend:
 | [api/openapi.json](./api/openapi.json) | **Implemented** — OpenAPI 3.1 from live Fastify (`pnpm openapi:generate` / `openapi:check`) |
 | [api/API_REFERENCE.md](./api/API_REFERENCE.md) | **Implemented (doc)** — `/v1` routes matching Phases 3–6 |
 | [api/WEBHOOKS_GUIDE.md](./api/WEBHOOKS_GUIDE.md) | **Implemented (doc)** — HMAC headers, replay window, `constructEvent` |
-| [api/SDK_QUICKSTART.md](./api/SDK_QUICKSTART.md) | **Implemented (doc)** — `@satoshiflow/sdk-js` namespaces & helpers |
-| [`examples/`](../examples/) | **Implemented** — `create-payment.ts`, `webhook-handler.ts` |
+| [api/SDK_QUICKSTART.md](./api/SDK_QUICKSTART.md) | **Implemented (doc)** — JS / TypeScript / Python SDK namespaces & helpers |
+| [`packages/sdk-js`](../packages/sdk-js/) | **Implemented** — `@satoshiflow/sdk-js` (ESM + CJS, `.d.ts`) |
+| [`packages/sdk-python`](../packages/sdk-python/) | **Implemented** — `satoshiflow` Python 3.10+ (parity with sdk-js) |
+| [`examples/`](../examples/) | **Implemented** — TS, JS, and Python create-payment / webhook examples |
 
 ---
 
