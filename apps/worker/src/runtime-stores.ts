@@ -13,12 +13,18 @@ import {
   type WebhookDeliverJobData,
 } from './outbox/relay-worker.js';
 import type { ExpirePaymentsDeps, ExpirePaymentsStore } from './payments/expire-worker.js';
+import type { SubscriptionBillingDeps } from './subscriptions/billing-worker.js';
+import type { DunningRetryDeps } from './subscriptions/dunning-worker.js';
+import type { InstallmentExpiryDeps } from './installments/expiry-worker.js';
 
 export interface BuiltWorkerRuntimeStores {
   onchain: ConfirmationWatcherDeps;
   lightning: LightningSettlementWatcherDeps;
   outbox: OutboxRelayDeps;
   expire: ExpirePaymentsDeps;
+  subscriptionBilling: SubscriptionBillingDeps;
+  dunning: DunningRetryDeps;
+  installmentExpiry: InstallmentExpiryDeps;
 }
 
 /**
@@ -88,8 +94,32 @@ export function createStubExpirePaymentsStore(): ExpirePaymentsStore {
   };
 }
 
+export function createStubSubscriptionBillingDeps(): SubscriptionBillingDeps {
+  return {
+    async processDueBilling() {
+      return { billed: [] };
+    },
+  };
+}
+
+export function createStubDunningRetryDeps(): DunningRetryDeps {
+  return {
+    async processDunning() {
+      return { retried: [], expired: [] };
+    },
+  };
+}
+
+export function createStubInstallmentExpiryDeps(): InstallmentExpiryDeps {
+  return {
+    async processExpiries() {
+      return { expired: [] };
+    },
+  };
+}
+
 /**
- * Build runtime deps for all five consumers from env + Redis connection.
+ * Build runtime deps for all eight consumers from env + Redis connection.
  * Store adapters default to stubs; callers may override with real stores.
  */
 export function buildWorkerRuntimeStores(options: {
@@ -100,6 +130,9 @@ export function buildWorkerRuntimeStores(options: {
     lightning: LightningWatchStore;
     outbox: OutboxRelayStore;
     expire: ExpirePaymentsStore;
+    subscriptionBilling: SubscriptionBillingDeps;
+    dunning: DunningRetryDeps;
+    installmentExpiry: InstallmentExpiryDeps;
   }>;
   feeNode?: LightningNodeClient | null;
   resolveMerchantNode?: LightningSettlementWatcherDeps['resolveMerchantNode'];
@@ -139,5 +172,15 @@ export function buildWorkerRuntimeStores(options: {
     store: options.stores?.expire ?? createStubExpirePaymentsStore(),
   };
 
-  return { onchain, lightning, outbox, expire };
+  return {
+    onchain,
+    lightning,
+    outbox,
+    expire,
+    subscriptionBilling:
+      options.stores?.subscriptionBilling ?? createStubSubscriptionBillingDeps(),
+    dunning: options.stores?.dunning ?? createStubDunningRetryDeps(),
+    installmentExpiry:
+      options.stores?.installmentExpiry ?? createStubInstallmentExpiryDeps(),
+  };
 }

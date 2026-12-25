@@ -9,6 +9,7 @@ const storeEnvSchema = z.object({
   SATOSHI_STORE_PUBLIC_URL: z.string().url().default('http://localhost:4010'),
   SATOSHI_STORE_DATA_FILE: z.string().optional(),
   WEBHOOK_REPLAY_WINDOW_SECONDS: z.coerce.number().int().positive().default(300),
+  SATOSHIFLOW_BOOK_CLUB_PLAN_ID: z.string().optional(),
 });
 
 export type StoreConfig = z.infer<typeof storeEnvSchema>;

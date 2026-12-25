@@ -661,6 +661,137 @@ describe('@satoshiflow/sdk-js', () => {
     );
   });
 
+  it('billing namespace methods call public REST only', async () => {
+    const calls: string[] = [];
+    const billingPlan = {
+      id: 'plan_1',
+      name: 'Club',
+      description: null,
+      kind: 'RECURRING',
+      interval: 'MONTHLY',
+      amount_minor: '999',
+      currency: 'USD',
+      default_fx_policy: 'FIAT_PEGGED_DYNAMIC',
+      grace_period_days: 7,
+      active: true,
+      metadata: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const mandate = {
+      id: 'mdt_1',
+      customer_ref: 'cust',
+      nwc_pubkey_hint: 'ab',
+      max_amount_msat: '1000000',
+      period: 'MONTHLY',
+      spent_msat_in_period: '0',
+      status: 'ACTIVE',
+      expires_at: null,
+      metadata: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const fetchImpl = mockFetch(async (url, init) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.includes('/v1/plans') && init?.method === 'POST') {
+        return new Response(JSON.stringify(billingPlan), { status: 201 });
+      }
+      if (url.includes('/v1/mandates') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        expect(body.nwcUri).toBeTruthy();
+        return new Response(JSON.stringify(mandate), { status: 201 });
+      }
+      if (url.includes('/v1/subscriptions') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: 'sub_1',
+            plan_id: 'plan_1',
+            customer_ref: 'cust',
+            mandate_id: 'mdt_1',
+            status: 'ACTIVE',
+            current_period_start: new Date().toISOString(),
+            current_period_end: new Date().toISOString(),
+            next_billing_at: new Date().toISOString(),
+            dunning_attempt_count: 0,
+            grace_ends_at: null,
+            cancelled_at: null,
+            metadata: null,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes('/installment-plans') && init?.method === 'POST') {
+        const headers = new Headers(init.headers);
+        expect(headers.get('Idempotency-Key')).toBeTruthy();
+        return new Response(
+          JSON.stringify({
+            id: 'ilp_1',
+            plan_id: null,
+            customer_ref: 'cust',
+            status: 'OPEN',
+            target_amount_minor: '1000',
+            currency: 'USD',
+            fx_policy: 'FIAT_PEGGED_DYNAMIC',
+            target_msat: '100000',
+            paid_msat: '0',
+            paid_minor: '0',
+            overpaid_msat: '0',
+            fee_msat_accrued: '0',
+            fee_bps: 50,
+            progress_bps: 0,
+            expires_at: null,
+            version: 0,
+            metadata: null,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new SatoshiFlowClient({
+      baseUrl: 'http://api.test',
+      apiKey: 'sf_test_x',
+      fetchImpl,
+      allowMismatchedKey: true,
+    });
+
+    await client.plans.create({
+      name: 'Club',
+      kind: 'RECURRING',
+      interval: 'MONTHLY',
+      amountMinor: '999',
+      currency: 'USD',
+    });
+    const createdMandate = await client.mandates.create({
+      customerRef: 'cust',
+      nwcUri: 'nostr+walletconnect://demo?secret=redacted',
+      maxAmountMsat: '1000000',
+    });
+    expect(createdMandate.nwc_pubkey_hint).toBeTruthy();
+    expect(JSON.stringify(createdMandate)).not.toMatch(/nwcUri|secret/i);
+
+    await client.subscriptions.create({
+      planId: 'plan_1',
+      customerRef: 'cust',
+      mandateId: 'mdt_1',
+    });
+    await client.installmentPlans.create({
+      customerRef: 'cust',
+      targetAmountMinor: '1000',
+      currency: 'USD',
+    });
+
+    expect(calls.some((c) => c.startsWith('POST') && c.includes('/v1/plans'))).toBe(true);
+    expect(calls.some((c) => c.includes('/v1/mandates'))).toBe(true);
+    expect(calls.some((c) => c.includes('/v1/subscriptions'))).toBe(true);
+    expect(calls.some((c) => c.includes('/v1/installment-plans'))).toBe(true);
+  });
+
   it('does not import database or api internals', () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const srcFiles = [
@@ -677,6 +808,10 @@ describe('@satoshiflow/sdk-js', () => {
       'resources/microcredits.ts',
       'resources/ledger.ts',
       'resources/reconciliation.ts',
+      'resources/plans.ts',
+      'resources/mandates.ts',
+      'resources/subscriptions.ts',
+      'resources/installment-plans.ts',
     ];
     const importFromDatabase = /from\s+['"]@satoshiflow\/database(?:\/[^'"]*)?['"]/;
     const importFromApps = /from\s+['"](?:\.\.\/)*apps\//;

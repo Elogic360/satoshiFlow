@@ -16,9 +16,14 @@ import {
 import { timingSafeEqual } from 'node:crypto';
 import {
   createApiKeyRequestSchema,
+  createBillingPlanSchema,
+  createInstallmentPaymentSchema,
+  createInstallmentPlanSchema,
+  createMandateSchema,
   createMicroCreditAccountRequestSchema,
   createMicroCreditTopupRequestSchema,
   createPaymentRequestSchema,
+  createSubscriptionSchema,
   createWebhookEndpointSchema,
   debitMicroCreditRequestSchema,
   inviteUserRequestSchema,
@@ -27,9 +32,12 @@ import {
   listPaymentsQuerySchema,
   loginRequestSchema,
   onchainWalletConfigSchema,
+  recordInstallmentSettlementSchema,
   refreshTokenRequestSchema,
   registerMerchantRequestSchema,
+  renewSubscriptionSchema,
   settleFeeObligationRequestSchema,
+  updateBillingPlanSchema,
   updateWebhookEndpointSchema,
 } from '@satoshiflow/validation';
 import { encryptAesGcm, hashPassword } from './lib/crypto.js';
@@ -48,6 +56,10 @@ import {
 } from './services/exchange-rate.js';
 import { PaymentService } from './services/payments.js';
 import { MicroCreditService } from './services/microcredits.js';
+import { BillingPlanService } from './services/plans.js';
+import { MandateService } from './services/mandates.js';
+import { SubscriptionService } from './services/subscriptions.js';
+import { InstallmentService } from './services/installments.js';
 import { BitcoinRailService } from './services/bitcoin-rail.js';
 import {
   buildLndNodeClient,
@@ -97,6 +109,10 @@ export interface AppServices {
   apiKeys: ApiKeyService;
   payments: PaymentService;
   microcredits: MicroCreditService;
+  plans: BillingPlanService;
+  mandates: MandateService;
+  subscriptions: SubscriptionService;
+  installments: InstallmentService;
   paymentRouter: PaymentRouter;
   bitcoinRail: BitcoinRailService;
   lightningRail: LightningRailService;
@@ -199,6 +215,13 @@ export async function buildApp(
   const microcredits = new MicroCreditService(store, payments);
   const webhooks = new WebhookService(store, options.webhookQueue ?? null);
   const outboxWriter = new OutboxWriter(store, options.webhookQueue ?? null);
+  const plans = new BillingPlanService(store);
+  const mandates = new MandateService(store, outboxWriter);
+  const subscriptions = new SubscriptionService(store, payments, outboxWriter, mandates, {
+    allowSimulatedNwc: !config.isProduction,
+    deploymentEnvironment: config.env.SATOSHIFLOW_ENV,
+  });
+  const installments = new InstallmentService(store, payments, outboxWriter, rates);
   const eventBus = options.eventBus ?? new CheckoutEventBus();
   await eventBus.connect();
   const paymentRouter = new PaymentRouter(store, payments, eventBus, outboxWriter);
@@ -830,6 +853,235 @@ export async function buildApp(
     throw new SimulationDisabledError();
   });
 
+  // --- Phase 11: Billing plans ---
+  app.post('/v1/plans', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    const body = createBillingPlanSchema.parse(request.body);
+    const plan = await plans.create(request.auth!.merchantId, body);
+    return reply.status(201).send(plan);
+  });
+
+  app.get('/v1/plans', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const query = request.query as { active?: string };
+    const activeOnly = query.active === 'true' || query.active === '1';
+    const data = await plans.list(request.auth!.merchantId, activeOnly);
+    return { data };
+  });
+
+  app.get('/v1/plans/:id', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return plans.get(request.auth!.merchantId, id);
+  });
+
+  app.patch('/v1/plans/:id', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    const body = updateBillingPlanSchema.parse(request.body);
+    return plans.update(request.auth!.merchantId, id, body);
+  });
+
+  app.delete('/v1/plans/:id', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    await plans.delete(request.auth!.merchantId, id);
+    return reply.status(204).send();
+  });
+
+  // --- Phase 11: NWC Mandates ---
+  app.post('/v1/mandates', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    const body = createMandateSchema.parse(request.body);
+    const mandate = await mandates.create(request.auth!.merchantId, body);
+    return reply.status(201).send(mandate);
+  });
+
+  app.get('/v1/mandates/:id', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return mandates.get(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/mandates/:id/revoke', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return mandates.revoke(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/mandates/:id/pause', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return mandates.pause(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/mandates/:id/resume', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return mandates.resume(request.auth!.merchantId, id);
+  });
+
+  // --- Phase 11: Subscriptions ---
+  app.post('/v1/subscriptions', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    const body = createSubscriptionSchema.parse(request.body);
+    const sub = await subscriptions.create(request.auth!.merchantId, body);
+    return reply.status(201).send(sub);
+  });
+
+  app.get('/v1/subscriptions', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const query = request.query as { status?: string };
+    const data = await subscriptions.list(
+      request.auth!.merchantId,
+      query.status as
+        | 'ACTIVE'
+        | 'TRIALING'
+        | 'PAST_DUE'
+        | 'PAUSED'
+        | 'CANCELLED'
+        | 'EXPIRED'
+        | undefined,
+    );
+    return { data };
+  });
+
+  app.get('/v1/subscriptions/:id', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return subscriptions.get(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/subscriptions/:id/pause', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return subscriptions.pause(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/subscriptions/:id/resume', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return subscriptions.resume(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/subscriptions/:id/cancel', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return subscriptions.cancel(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/subscriptions/:id/renew', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    if (await maybeReplayIdempotent(request, reply)) {
+      return;
+    }
+    const { id } = request.params as { id: string };
+    const body = renewSubscriptionSchema.parse(request.body ?? {});
+    const result = await subscriptions.renew(
+      request.auth!.merchantId,
+      id,
+      body,
+      request.idempotencyKey ?? `renew-${id}-${Date.now()}`,
+    );
+    return reply.status(body.preview ? 200 : 201).send(result);
+  });
+
+  // --- Phase 11: Installment / layaway plans ---
+  app.post('/v1/installment-plans', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    if (await maybeReplayIdempotent(request, reply)) {
+      return;
+    }
+    const body = createInstallmentPlanSchema.parse(request.body);
+    const plan = await installments.create(
+      request.auth!.merchantId,
+      body,
+      request.idempotencyKey!,
+    );
+    return reply.status(201).send(plan);
+  });
+
+  app.get('/v1/installment-plans', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const query = request.query as { status?: string };
+    const data = await installments.list(
+      request.auth!.merchantId,
+      query.status as
+        | 'OPEN'
+        | 'PARTIALLY_PAID'
+        | 'COMPLETED'
+        | 'EXPIRED'
+        | 'CANCELLED'
+        | undefined,
+    );
+    return { data };
+  });
+
+  app.get('/v1/installment-plans/:id', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return installments.get(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/installment-plans/:id/payments', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    if (await maybeReplayIdempotent(request, reply)) {
+      return;
+    }
+    const { id } = request.params as { id: string };
+    const body = createInstallmentPaymentSchema.parse(request.body);
+    const result = await installments.createPartialPayment(
+      request.auth!.merchantId,
+      id,
+      body,
+      request.idempotencyKey!,
+    );
+    return reply.status(201).send(result);
+  });
+
+  app.post('/v1/installment-plans/:id/settle', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    const body = recordInstallmentSettlementSchema.parse(request.body);
+    return installments.recordSettlement(request.auth!.merchantId, id, body);
+  });
+
+  app.post('/v1/installment-plans/:id/cancel', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return installments.cancel(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/installment-plans/:id/expire', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return installments.expirePlan(request.auth!.merchantId, id);
+  });
+
   // --- Ledger ---
   app.get('/v1/ledger/entries', {
     preHandler: [app.authenticate, app.requireScope('ledger:read')],
@@ -983,6 +1235,10 @@ export async function buildApp(
     apiKeys,
     payments,
     microcredits,
+    plans,
+    mandates,
+    subscriptions,
+    installments,
     paymentRouter,
     bitcoinRail,
     lightningRail,

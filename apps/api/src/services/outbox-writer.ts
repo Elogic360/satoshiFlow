@@ -13,6 +13,15 @@ export interface EnqueueWebhookOutboxInput {
   payload: Record<string, unknown>;
 }
 
+export interface EnqueueAggregateWebhookInput {
+  merchantId: string;
+  aggregateType: string;
+  aggregateId: string;
+  eventType: WebhookEventType;
+  evidenceId: string;
+  payload: Record<string, unknown>;
+}
+
 /**
  * Writes outbox rows + webhook delivery stubs so verified transitions and
  * webhook intent commit together (MemoryStore: sequential; Prisma: transaction).
@@ -26,11 +35,24 @@ export class OutboxWriter {
   async enqueueWebhookEvent(
     input: EnqueueWebhookOutboxInput,
   ): Promise<{ outbox: OutboxEventStoreRecord; deliveries: WebhookDeliveryRecord[] }> {
-    const idempotencyKey = `${input.paymentId}:${input.eventType}:${input.evidenceId}`;
-    const correlationId = getCorrelationId() ?? generateRequestId();
-    const outboxResult = await this.store.enqueueOutboxEvent({
+    return this.enqueueAggregateWebhookEvent({
+      merchantId: input.merchantId,
       aggregateType: 'payment',
       aggregateId: input.paymentId,
+      eventType: input.eventType,
+      evidenceId: input.evidenceId,
+      payload: input.payload,
+    });
+  }
+
+  async enqueueAggregateWebhookEvent(
+    input: EnqueueAggregateWebhookInput,
+  ): Promise<{ outbox: OutboxEventStoreRecord; deliveries: WebhookDeliveryRecord[] }> {
+    const idempotencyKey = `${input.aggregateId}:${input.eventType}:${input.evidenceId}`;
+    const correlationId = getCorrelationId() ?? generateRequestId();
+    const outboxResult = await this.store.enqueueOutboxEvent({
+      aggregateType: input.aggregateType,
+      aggregateId: input.aggregateId,
       eventType: input.eventType,
       payload: {
         ...input.payload,

@@ -6,6 +6,12 @@ export type OrderStatus =
   | 'UNDERPAID'
   | 'FAILED';
 
+export interface BookChapter {
+  id: string;
+  title: string;
+  debitMsats: string;
+}
+
 export interface Book {
   sku: string;
   isbn: string;
@@ -16,6 +22,46 @@ export interface Book {
   coverHue: number;
   priceUsd: string;
   priceSats: number;
+  showcase?: 'layaway' | 'pay_per_chapter';
+  chapters?: BookChapter[];
+}
+
+export interface StoreBookClubMembership {
+  id: string;
+  customerRef: string;
+  customerEmail: string | null;
+  subscriptionId: string;
+  mandateId: string | null;
+  status: string;
+  lastCheckoutUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoreLayaway {
+  id: string;
+  sku: string;
+  title: string;
+  customerRef: string;
+  installmentPlanId: string;
+  status: string;
+  progressBps: number;
+  fxPolicy: string;
+  targetAmountMinor: string;
+  paidMinor: string;
+  currency: string;
+  unlocked: boolean;
+  lastCheckoutUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoreReaderPass {
+  customerRef: string;
+  microCreditAccountId: string;
+  balanceMsats: string;
+  unlockedChapters: string[];
+  updatedAt: string;
 }
 
 export interface OrderLine {

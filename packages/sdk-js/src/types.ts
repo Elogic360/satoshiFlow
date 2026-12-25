@@ -1,12 +1,32 @@
 import type {
+  BillingInterval,
+  BillingPlanKind,
   FeeMode,
+  FxPolicy,
+  InstallmentPlanStatus,
   LightningFeeStrategy,
+  MandatePeriod,
+  MandateStatus,
   PaymentRail,
   PaymentStatus,
+  SubscriptionStatus,
   WebhookEventType,
 } from '@satoshiflow/contracts';
 
-export type { FeeMode, LightningFeeStrategy, PaymentRail, PaymentStatus, WebhookEventType };
+export type {
+  BillingInterval,
+  BillingPlanKind,
+  FeeMode,
+  FxPolicy,
+  InstallmentPlanStatus,
+  LightningFeeStrategy,
+  MandatePeriod,
+  MandateStatus,
+  PaymentRail,
+  PaymentStatus,
+  SubscriptionStatus,
+  WebhookEventType,
+};
 
 export type SatoshiFlowEnvironment = 'sandbox' | 'live' | 'custom';
 
@@ -372,4 +392,195 @@ export interface ReconciliationRun {
     created_at: string;
     [key: string]: unknown;
   }>;
+}
+
+// --- Phase 11 billing ---
+
+export interface BillingPlan {
+  id: string;
+  name: string;
+  description: string | null;
+  kind: BillingPlanKind;
+  interval: BillingInterval | null;
+  amount_minor: string;
+  currency: string;
+  default_fx_policy: FxPolicy;
+  grace_period_days: number;
+  active: boolean;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateBillingPlanInput {
+  name: string;
+  description?: string;
+  kind: BillingPlanKind;
+  interval?: BillingInterval;
+  amountMinor: string;
+  currency: string;
+  defaultFxPolicy?: FxPolicy;
+  gracePeriodDays?: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface UpdateBillingPlanInput {
+  name?: string;
+  description?: string | null;
+  active?: boolean;
+  gracePeriodDays?: number;
+  defaultFxPolicy?: FxPolicy;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ListBillingPlansResult {
+  data: BillingPlan[];
+}
+
+export interface Mandate {
+  id: string;
+  customer_ref: string;
+  nwc_pubkey_hint: string | null;
+  max_amount_msat: string;
+  period: MandatePeriod;
+  spent_msat_in_period: string;
+  status: MandateStatus;
+  expires_at: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateMandateInput {
+  customerRef: string;
+  nwcUri: string;
+  maxAmountMsat: string;
+  period?: MandatePeriod;
+  expiresAt?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface Subscription {
+  id: string;
+  plan_id: string;
+  customer_ref: string;
+  mandate_id: string | null;
+  status: SubscriptionStatus;
+  current_period_start: string;
+  current_period_end: string;
+  next_billing_at: string;
+  dunning_attempt_count: number;
+  grace_ends_at: string | null;
+  cancelled_at: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateSubscriptionInput {
+  planId: string;
+  customerRef: string;
+  mandateId?: string;
+  trialDays?: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ListSubscriptionsResult {
+  data: Subscription[];
+}
+
+export interface RenewSubscriptionInput {
+  preview?: boolean;
+  idempotencyKey?: string;
+}
+
+export interface RenewSubscriptionResult {
+  subscription: Subscription;
+  cycle: {
+    id: string;
+    payment_intent_id: string | null;
+    nwc_attempted: boolean;
+    nwc_succeeded: boolean;
+    invoice_fallback: boolean;
+    amount_minor: string;
+    currency: string;
+  };
+  payment?: PaymentResponse | Record<string, unknown> | null;
+  preview: boolean;
+  fallback_reason?: string;
+}
+
+export interface InstallmentPayment {
+  id: string;
+  installment_plan_id: string;
+  payment_intent_id: string | null;
+  amount_minor: string | null;
+  amount_msat: string;
+  fee_msat: string;
+  settled: boolean;
+  settled_at: string | null;
+  idempotency_key: string;
+  created_at: string;
+}
+
+export interface InstallmentPlan {
+  id: string;
+  plan_id: string | null;
+  customer_ref: string;
+  status: InstallmentPlanStatus;
+  target_amount_minor: string;
+  currency: string;
+  fx_policy: FxPolicy;
+  target_msat: string;
+  paid_msat: string;
+  paid_minor: string;
+  overpaid_msat: string;
+  fee_msat_accrued: string;
+  fee_bps: number;
+  progress_bps: number;
+  expires_at: string | null;
+  version: number;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+  payments?: InstallmentPayment[];
+}
+
+export interface CreateInstallmentPlanInput {
+  planId?: string;
+  customerRef: string;
+  targetAmountMinor: string;
+  currency: string;
+  fxPolicy?: FxPolicy;
+  targetMsat?: string;
+  expiresAt?: string;
+  metadata?: Record<string, unknown>;
+  idempotencyKey?: string;
+}
+
+export interface CreateInstallmentPaymentInput {
+  amountMinor?: string;
+  amountMsat?: string;
+  scheduledNext?: boolean;
+  metadata?: Record<string, unknown>;
+  idempotencyKey?: string;
+}
+
+export interface RecordInstallmentSettlementInput {
+  installmentPaymentId: string;
+  paymentIntentId?: string;
+  amountMsat: string;
+  amountMinor?: string;
+  evidenceId: string;
+  expectedVersion?: number;
+}
+
+export interface ListInstallmentPlansResult {
+  data: InstallmentPlan[];
+}
+
+export interface CreateInstallmentPartialPaymentResult {
+  plan: InstallmentPlan;
+  installment_payment: InstallmentPayment;
+  payment: PaymentResponse | Record<string, unknown> | null;
 }

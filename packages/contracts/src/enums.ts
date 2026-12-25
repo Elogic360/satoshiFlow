@@ -84,9 +84,91 @@ export const WEBHOOK_EVENT_TYPES = [
   'payment.underpaid',
   'fee_obligation.created',
   'fee_obligation.paid',
+  // Phase 11 — Universal Payment Engine
+  'mandate.created',
+  'mandate.revoked',
+  'mandate.budget_exceeded',
+  'subscription.created',
+  'subscription.renewed',
+  'subscription.invoice_due',
+  'subscription.past_due',
+  'subscription.cancelled',
+  'subscription.expired',
+  'installment_plan.created',
+  'installment_plan.payment_received',
+  'installment_plan.overpaid',
+  'installment_plan.completed',
+  'installment_plan.expired',
+  'installment_plan.cancelled',
 ] as const;
 
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
+
+/**
+ * Settlement networks for rail adapters (Mode 5).
+ * Distinct from frozen PaymentRail (ONCHAIN | LIGHTNING | AUTO).
+ */
+export const SETTLEMENT_NETWORKS = [
+  'BITCOIN_ONCHAIN',
+  'BITCOIN_LIGHTNING',
+  'USDT_EVM',
+  'USDC_EVM',
+  'USDT_TRON',
+  'USDC_SOLANA',
+  'USDT_TAPROOT_ASSETS',
+] as const;
+
+export type SettlementNetwork = (typeof SETTLEMENT_NETWORKS)[number];
+
+export const BILLING_PLAN_KINDS = [
+  'ONE_TIME',
+  'RECURRING',
+  'METERED',
+  'LAYAWAY',
+] as const;
+
+export type BillingPlanKind = (typeof BILLING_PLAN_KINDS)[number];
+
+export const BILLING_INTERVALS = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
+export type BillingInterval = (typeof BILLING_INTERVALS)[number];
+
+export const MANDATE_STATUSES = ['ACTIVE', 'PAUSED', 'REVOKED', 'EXPIRED'] as const;
+export type MandateStatus = (typeof MANDATE_STATUSES)[number];
+
+export const MANDATE_PERIODS = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
+export type MandatePeriod = (typeof MANDATE_PERIODS)[number];
+
+export const SUBSCRIPTION_STATUSES = [
+  'ACTIVE',
+  'TRIALING',
+  'PAST_DUE',
+  'PAUSED',
+  'CANCELLED',
+  'EXPIRED',
+] as const;
+export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
+
+export const INSTALLMENT_PLAN_STATUSES = [
+  'OPEN',
+  'PARTIALLY_PAID',
+  'COMPLETED',
+  'EXPIRED',
+  'CANCELLED',
+] as const;
+export type InstallmentPlanStatus = (typeof INSTALLMENT_PLAN_STATUSES)[number];
+
+export const FX_POLICIES = [
+  'FIXED_CRYPTO_TARGET',
+  'FIAT_PEGGED_DYNAMIC',
+  'STABLECOIN_1_TO_1',
+] as const;
+export type FxPolicy = (typeof FX_POLICIES)[number];
+
+/** Default grace period (days) for subscription dunning. */
+export const SUBSCRIPTION_DEFAULT_GRACE_PERIOD_DAYS = 7;
+
+/** Dunning retry offsets (days after invoice due) within the grace window. */
+export const DUNNING_RETRY_DAYS = [1, 3, 5] as const;
 
 export const QUEUE_NAMES = [
   'sf.onchain.watch',
@@ -95,6 +177,9 @@ export const QUEUE_NAMES = [
   'sf.fees.bill',
   'sf.payments.expire',
   'sf.outbox.relay',
+  'sf.subscriptions.bill',
+  'sf.subscriptions.dunning',
+  'sf.installments.expire',
 ] as const;
 
 export const OUTBOX_EVENT_STATUSES = [
@@ -147,4 +232,24 @@ export function isWebhookEventType(value: string): value is WebhookEventType {
 
 export function isQueueName(value: string): value is QueueName {
   return (QUEUE_NAMES as readonly string[]).includes(value);
+}
+
+export function isSettlementNetwork(value: string): value is SettlementNetwork {
+  return (SETTLEMENT_NETWORKS as readonly string[]).includes(value);
+}
+
+export function isMandateStatus(value: string): value is MandateStatus {
+  return (MANDATE_STATUSES as readonly string[]).includes(value);
+}
+
+export function isSubscriptionStatus(value: string): value is SubscriptionStatus {
+  return (SUBSCRIPTION_STATUSES as readonly string[]).includes(value);
+}
+
+export function isInstallmentPlanStatus(value: string): value is InstallmentPlanStatus {
+  return (INSTALLMENT_PLAN_STATUSES as readonly string[]).includes(value);
+}
+
+export function isFxPolicy(value: string): value is FxPolicy {
+  return (FX_POLICIES as readonly string[]).includes(value);
 }

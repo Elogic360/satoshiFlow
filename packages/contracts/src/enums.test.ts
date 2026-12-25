@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DUNNING_RETRY_DAYS,
   isCustomerDualInvoiceStrategy,
   isFeeMode,
+  isInstallmentPlanStatus,
+  isMandateStatus,
   isPaymentRail,
   isPaymentStatus,
   isQueueName,
+  isSettlementNetwork,
+  isSubscriptionStatus,
   isWebhookEventType,
   LIGHTNING_FEE_STRATEGIES,
   normalizePaymentRail,
   PAYMENT_STATUSES,
   QUEUE_NAMES,
+  SETTLEMENT_NETWORKS,
   WEBHOOK_EVENT_TYPES,
 } from './enums.js';
 import { canTransitionPayment } from './transitions.js';
@@ -32,13 +38,29 @@ describe('@satoshiflow/contracts enums', () => {
         'sf.webhooks.deliver',
         'sf.payments.expire',
         'sf.outbox.relay',
+        'sf.subscriptions.bill',
+        'sf.subscriptions.dunning',
+        'sf.installments.expire',
       ]),
     );
     expect(isQueueName('sf.fees.bill')).toBe(true);
     expect(isQueueName('sf.outbox.relay')).toBe(true);
+    expect(isQueueName('sf.subscriptions.bill')).toBe(true);
     expect(WEBHOOK_EVENT_TYPES).toContain('payment.paid');
+    expect(WEBHOOK_EVENT_TYPES).toContain('subscription.invoice_due');
+    expect(WEBHOOK_EVENT_TYPES).toContain('installment_plan.completed');
     expect(isWebhookEventType('payment.paid')).toBe(true);
     expect(isWebhookEventType('payment.settled')).toBe(false);
+    expect(SETTLEMENT_NETWORKS).toContain('BITCOIN_LIGHTNING');
+    expect(SETTLEMENT_NETWORKS).toContain('USDT_EVM');
+    expect(isSettlementNetwork('USDC_SOLANA')).toBe(true);
+    expect(isMandateStatus('ACTIVE')).toBe(true);
+    expect(isSubscriptionStatus('PAST_DUE')).toBe(true);
+    expect(isInstallmentPlanStatus('PARTIALLY_PAID')).toBe(true);
+    expect(DUNNING_RETRY_DAYS).toEqual([1, 3, 5]);
+    // PaymentRail remains frozen
+    expect(isPaymentRail('ONCHAIN')).toBe(true);
+    expect(isPaymentRail('USDT_EVM')).toBe(false);
     expect(LIGHTNING_FEE_STRATEGIES).toEqual(
       expect.arrayContaining([
         'MERCHANT_PAID_PERIODIC',

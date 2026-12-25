@@ -1,9 +1,16 @@
 import type {
+  BillingInterval,
+  BillingPlanKind,
   FeeMode,
+  FxPolicy,
+  InstallmentPlanStatus,
   LightningFeeStrategy,
+  MandatePeriod,
+  MandateStatus,
   OutboxEventStatus,
   PaymentRail,
   PaymentStatus,
+  SubscriptionStatus,
   WebhookEventType,
 } from '@satoshiflow/contracts';
 import type {
@@ -175,6 +182,113 @@ export interface MicroCreditPendingTopupRecord {
   credited: boolean;
   createdAt: Date;
   creditedAt: Date | null;
+}
+
+export interface BillingPlanRecord {
+  id: string;
+  merchantId: string;
+  name: string;
+  description: string | null;
+  kind: BillingPlanKind;
+  interval: BillingInterval | null;
+  amountMinor: bigint;
+  currency: string;
+  defaultFxPolicy: FxPolicy;
+  gracePeriodDays: number;
+  active: boolean;
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface PaymentMandateRecord {
+  id: string;
+  merchantId: string;
+  customerRef: string;
+  /** Vault/KMS ref only — never plaintext NWC URI. */
+  nwcSecretRef: string;
+  nwcPubkeyHint: string | null;
+  maxAmountMsat: bigint;
+  period: MandatePeriod;
+  spentMsatInPeriod: bigint;
+  periodStartedAt: Date;
+  status: MandateStatus;
+  expiresAt: Date | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SubscriptionRecord {
+  id: string;
+  merchantId: string;
+  planId: string;
+  customerRef: string;
+  mandateId: string | null;
+  status: SubscriptionStatus;
+  currentPeriodStart: Date;
+  currentPeriodEnd: Date;
+  nextBillingAt: Date;
+  dunningAttemptCount: number;
+  graceEndsAt: Date | null;
+  cancelledAt: Date | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SubscriptionCycleRecord {
+  id: string;
+  subscriptionId: string;
+  periodStart: Date;
+  periodEnd: Date;
+  paymentIntentId: string | null;
+  amountMinor: bigint;
+  currency: string;
+  paidAt: Date | null;
+  nwcAttempted: boolean;
+  nwcSucceeded: boolean;
+  invoiceFallback: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface InstallmentPlanRecord {
+  id: string;
+  merchantId: string;
+  planId: string | null;
+  customerRef: string;
+  status: InstallmentPlanStatus;
+  targetAmountMinor: bigint;
+  currency: string;
+  fxPolicy: FxPolicy;
+  targetMsat: bigint;
+  paidMsat: bigint;
+  paidMinor: bigint;
+  overpaidMsat: bigint;
+  feeMsatAccrued: bigint;
+  feeBps: number;
+  expiresAt: Date | null;
+  version: number;
+  idempotencyKey: string;
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface InstallmentPaymentRecord {
+  id: string;
+  installmentPlanId: string;
+  paymentIntentId: string | null;
+  amountMinor: bigint | null;
+  amountMsat: bigint;
+  feeMsat: bigint;
+  settled: boolean;
+  settledAt: Date | null;
+  idempotencyKey: string;
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface BitcoinAttemptRecord {
@@ -521,6 +635,100 @@ export interface AppStore {
   listReconciliationDiscrepancies(
     runId: string,
   ): Promise<ReconciliationDiscrepancyRecord[]>;
+
+  // --- Phase 11 billing ---
+  createBillingPlan(
+    record: Omit<BillingPlanRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<BillingPlanRecord>;
+  getBillingPlan(merchantId: string, id: string): Promise<BillingPlanRecord | null>;
+  listBillingPlans(
+    merchantId: string,
+    options?: { activeOnly?: boolean },
+  ): Promise<BillingPlanRecord[]>;
+  updateBillingPlan(
+    merchantId: string,
+    id: string,
+    patch: Partial<
+      Omit<BillingPlanRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt' | 'kind' | 'amountMinor' | 'currency'>
+    >,
+  ): Promise<BillingPlanRecord | null>;
+  deleteBillingPlan(merchantId: string, id: string): Promise<boolean>;
+
+  createMandate(
+    record: Omit<PaymentMandateRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<PaymentMandateRecord>;
+  getMandate(merchantId: string, id: string): Promise<PaymentMandateRecord | null>;
+  listMandates(merchantId: string): Promise<PaymentMandateRecord[]>;
+  updateMandate(
+    merchantId: string,
+    id: string,
+    patch: Partial<
+      Omit<PaymentMandateRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt' | 'nwcSecretRef'>
+    >,
+  ): Promise<PaymentMandateRecord | null>;
+
+  createSubscription(
+    record: Omit<SubscriptionRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<SubscriptionRecord>;
+  getSubscription(merchantId: string, id: string): Promise<SubscriptionRecord | null>;
+  getSubscriptionById(id: string): Promise<SubscriptionRecord | null>;
+  listSubscriptions(
+    merchantId: string,
+    options?: { status?: SubscriptionStatus },
+  ): Promise<SubscriptionRecord[]>;
+  updateSubscription(
+    merchantId: string,
+    id: string,
+    patch: Partial<Omit<SubscriptionRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<SubscriptionRecord | null>;
+  listSubscriptionsDueForBilling(now: Date): Promise<SubscriptionRecord[]>;
+  listSubscriptionsInDunning(now: Date): Promise<SubscriptionRecord[]>;
+
+  createSubscriptionCycle(
+    record: Omit<SubscriptionCycleRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<SubscriptionCycleRecord>;
+  updateSubscriptionCycle(
+    id: string,
+    patch: Partial<Omit<SubscriptionCycleRecord, 'id' | 'subscriptionId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<SubscriptionCycleRecord | null>;
+  listSubscriptionCycles(subscriptionId: string): Promise<SubscriptionCycleRecord[]>;
+
+  createInstallmentPlan(
+    record: Omit<InstallmentPlanRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<InstallmentPlanRecord>;
+  getInstallmentPlan(merchantId: string, id: string): Promise<InstallmentPlanRecord | null>;
+  getInstallmentPlanById(id: string): Promise<InstallmentPlanRecord | null>;
+  getInstallmentPlanByIdempotency(
+    merchantId: string,
+    idempotencyKey: string,
+  ): Promise<InstallmentPlanRecord | null>;
+  listInstallmentPlans(
+    merchantId: string,
+    options?: { status?: InstallmentPlanStatus },
+  ): Promise<InstallmentPlanRecord[]>;
+  updateInstallmentPlan(
+    merchantId: string,
+    id: string,
+    patch: Partial<Omit<InstallmentPlanRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt' | 'idempotencyKey'>>,
+    expectedVersion?: number,
+  ): Promise<InstallmentPlanRecord | null>;
+  listExpirableInstallmentPlans(now: Date): Promise<InstallmentPlanRecord[]>;
+
+  createInstallmentPayment(
+    record: Omit<InstallmentPaymentRecord, 'createdAt' | 'updatedAt'>,
+  ): Promise<InstallmentPaymentRecord>;
+  getInstallmentPayment(
+    merchantId: string,
+    id: string,
+  ): Promise<InstallmentPaymentRecord | null>;
+  getInstallmentPaymentByIdempotency(
+    idempotencyKey: string,
+  ): Promise<InstallmentPaymentRecord | null>;
+  listInstallmentPayments(installmentPlanId: string): Promise<InstallmentPaymentRecord[]>;
+  updateInstallmentPayment(
+    id: string,
+    patch: Partial<Omit<InstallmentPaymentRecord, 'id' | 'installmentPlanId' | 'createdAt' | 'updatedAt' | 'idempotencyKey'>>,
+  ): Promise<InstallmentPaymentRecord | null>;
 
   ping(): Promise<boolean>;
 }

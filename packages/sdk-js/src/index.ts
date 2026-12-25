@@ -68,6 +68,31 @@ export {
   type WebhookEndpoint,
   type WebhookEnvelope,
   type WebhookEventType,
+  type BillingPlan,
+  type BillingPlanKind,
+  type BillingInterval,
+  type CreateBillingPlanInput,
+  type UpdateBillingPlanInput,
+  type ListBillingPlansResult,
+  type Mandate,
+  type MandatePeriod,
+  type MandateStatus,
+  type CreateMandateInput,
+  type Subscription,
+  type SubscriptionStatus,
+  type CreateSubscriptionInput,
+  type ListSubscriptionsResult,
+  type RenewSubscriptionInput,
+  type RenewSubscriptionResult,
+  type InstallmentPlan,
+  type InstallmentPlanStatus,
+  type InstallmentPayment,
+  type CreateInstallmentPlanInput,
+  type CreateInstallmentPaymentInput,
+  type RecordInstallmentSettlementInput,
+  type ListInstallmentPlansResult,
+  type CreateInstallmentPartialPaymentResult,
+  type FxPolicy,
 } from './types.js';
 export { PaymentsResource } from './resources/payments.js';
 export { CheckoutResource, type CheckoutEventsHandlers, type CheckoutEventsSubscription } from './resources/checkout.js';
@@ -76,3 +101,7 @@ export { FeeObligationsResource } from './resources/fee-obligations.js';
 export { MicrocreditsResource } from './resources/microcredits.js';
 export { LedgerResource } from './resources/ledger.js';
 export { ReconciliationResource } from './resources/reconciliation.js';
+export { PlansResource } from './resources/plans.js';
+export { MandatesResource } from './resources/mandates.js';
+export { SubscriptionsResource } from './resources/subscriptions.js';
+export { InstallmentPlansResource } from './resources/installment-plans.js';

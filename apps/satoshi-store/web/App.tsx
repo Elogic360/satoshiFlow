@@ -7,7 +7,10 @@ import { AdminOrdersPage } from './pages/AdminOrdersPage.js';
 import { BookDetailPage } from './pages/BookDetailPage.js';
 import { CataloguePage } from './pages/CataloguePage.js';
 import { CheckoutPage } from './pages/CheckoutPage.js';
+import { BookClubPage } from './pages/BookClubPage.js';
+import { LayawayPage } from './pages/LayawayPage.js';
 import { OrderReturnPage } from './pages/OrderReturnPage.js';
+import { ReaderPage } from './pages/ReaderPage.js';
 import type { Book } from './types.js';
 
 export function App() {
@@ -48,6 +51,7 @@ export function App() {
           <NavLink to="/" end>
             Catalogue
           </NavLink>
+          <NavLink to="/book-club">Book Club</NavLink>
           <NavLink to="/admin/orders">Orders</NavLink>
           <button type="button" className="cart-chip" onClick={() => setCartOpen(true)}>
             Cart <strong>{cart.count}</strong>
@@ -69,6 +73,9 @@ export function App() {
           />
           <Route path="/checkout" element={<CheckoutPage books={books} />} />
           <Route path="/cart" element={<CheckoutPage books={books} />} />
+          <Route path="/book-club" element={<BookClubPage />} />
+          <Route path="/layaway" element={<LayawayPage />} />
+          <Route path="/reader/:sku" element={<ReaderPage />} />
           <Route path="/orders/:id/return" element={<OrderReturnPage />} />
           <Route path="/admin/orders" element={<AdminOrdersPage />} />
         </Routes>

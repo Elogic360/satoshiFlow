@@ -513,3 +513,119 @@ main {
     border-color: rgb(61 207 142 / 80%);
   }
 }
+
+.showcase-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 1.25rem;
+}
+
+.showcase-pill {
+  padding: 0.45rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgb(240 162 2 / 35%);
+  background: rgb(240 162 2 / 8%);
+  font-size: 0.92rem;
+}
+
+.showcase-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem;
+  margin: 1rem 0;
+  background: rgb(0 0 0 / 18%);
+}
+
+.showcase-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.live-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  animation: pulse-border 2.4s ease-in-out infinite;
+}
+
+.live-badge--good {
+  color: var(--good);
+  border-color: rgb(61 207 142 / 45%);
+}
+
+.live-badge--warn {
+  color: var(--warn);
+  border-color: rgb(230 184 79 / 45%);
+}
+
+.live-badge--detected {
+  color: var(--detected);
+}
+
+.live-badge--bad {
+  color: var(--bad);
+}
+
+.fx-badge {
+  font-size: 0.75rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.35rem;
+  background: rgb(91 184 255 / 12%);
+  color: var(--detected);
+}
+
+.progress {
+  height: 0.55rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  overflow: hidden;
+  margin: 0.5rem 0;
+}
+
+.progress__bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-deep), var(--good));
+  transition: width 0.35s ease;
+}
+
+.chapter-list {
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.chapter-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.stack {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 28rem;
+}
+
+.stack label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.92rem;
+}
+
+.error {
+  color: var(--bad);
+}

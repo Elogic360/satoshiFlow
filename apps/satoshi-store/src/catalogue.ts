@@ -113,6 +113,38 @@ export const BOOK_CATALOGUE: readonly Book[] = [
     priceUsd: '10.00',
     priceSats: 10_000,
   },
+  {
+    sku: 'layaway-small-book',
+    isbn: '978-0000000100',
+    title: 'Pay Small, Small — Lightning Layaway Demo',
+    author: 'Satoshi Store Editorial',
+    description:
+      'A $10 digital book funded with arbitrary partials ($1 / $3 / $5). Progress tracks verified settlement; FX badge shows FIAT_PEGGED_DYNAMIC quotes.',
+    category: 'fintech',
+    coverHue: 120,
+    priceUsd: '10.00',
+    priceSats: 10_000,
+    showcase: 'layaway',
+  },
+  {
+    sku: 'serial-lightning-ledger',
+    isbn: '978-0000000200',
+    title: 'The Lightning Ledger (Serial)',
+    author: 'Satoshi Store Editorial',
+    description:
+      'Pay-per-chapter micro-credits (L402). Each chapter debits prepaid millisatoshi balance — no fake unlocks.',
+    category: 'lightning',
+    coverHue: 195,
+    priceUsd: '0.00',
+    priceSats: 0,
+    showcase: 'pay_per_chapter',
+    chapters: [
+      { id: 'ch-1', title: 'Chapter 1 — Channels Open', debitMsats: '25000' },
+      { id: 'ch-2', title: 'Chapter 2 — Routing Fees', debitMsats: '35000' },
+      { id: 'ch-3', title: 'Chapter 3 — Merchant Invoices', debitMsats: '50000' },
+      { id: 'ch-4', title: 'Chapter 4 — L402 Micropayments', debitMsats: '75000' },
+    ],
+  },
 ] as const;
 
 export function listBooks(): Book[] {
@@ -122,4 +154,9 @@ export function listBooks(): Book[] {
 export function getBookBySku(sku: string): Book | undefined {
   const found = BOOK_CATALOGUE.find((book) => book.sku === sku);
   return found ? { ...found } : undefined;
+}
+
+export function getChapter(sku: string, chapterId: string) {
+  const book = getBookBySku(sku);
+  return book?.chapters?.find((chapter) => chapter.id === chapterId);
 }

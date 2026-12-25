@@ -52,11 +52,35 @@ export {
   type ExpirePaymentsStore,
 } from './payments/expire-worker.js';
 export {
+  createSubscriptionBillingWorker,
+  processSubscriptionBillingJob,
+  SUBSCRIPTION_BILLING_QUEUE,
+  type SubscriptionBillingDeps,
+  type SubscriptionBillingJobData,
+} from './subscriptions/billing-worker.js';
+export {
+  createDunningRetryWorker,
+  processDunningRetryJob,
+  SUBSCRIPTION_DUNNING_QUEUE,
+  type DunningRetryDeps,
+  type DunningRetryJobData,
+} from './subscriptions/dunning-worker.js';
+export {
+  createInstallmentExpiryWorker,
+  processInstallmentExpiryJob,
+  INSTALLMENT_EXPIRY_QUEUE,
+  type InstallmentExpiryDeps,
+  type InstallmentExpiryJobData,
+} from './installments/expiry-worker.js';
+export {
   buildWorkerRuntimeStores,
   createStubExpirePaymentsStore,
   createStubLightningWatchStore,
   createStubOnchainWatchStore,
   createStubOutboxRelayStore,
+  createStubSubscriptionBillingDeps,
+  createStubDunningRetryDeps,
+  createStubInstallmentExpiryDeps,
 } from './runtime-stores.js';
 
 import { QUEUE_NAMES } from '@satoshiflow/contracts';
@@ -87,16 +111,34 @@ import {
   PAYMENTS_EXPIRE_QUEUE,
   type ExpirePaymentsDeps,
 } from './payments/expire-worker.js';
+import {
+  createSubscriptionBillingWorker,
+  SUBSCRIPTION_BILLING_QUEUE,
+  type SubscriptionBillingDeps,
+} from './subscriptions/billing-worker.js';
+import {
+  createDunningRetryWorker,
+  SUBSCRIPTION_DUNNING_QUEUE,
+  type DunningRetryDeps,
+} from './subscriptions/dunning-worker.js';
+import {
+  createInstallmentExpiryWorker,
+  INSTALLMENT_EXPIRY_QUEUE,
+  type InstallmentExpiryDeps,
+} from './installments/expiry-worker.js';
 import { startWorkerMetricsServer } from './metrics-server.js';
 import { buildWorkerRuntimeStores } from './runtime-stores.js';
 
-/** Queue names for the five consumers started by `startWorkerRuntime`. */
+/** Queue names for the eight consumers started by `startWorkerRuntime`. */
 export const WORKER_CONSUMER_QUEUES = [
   ONCHAIN_WATCH_QUEUE,
   LIGHTNING_WATCH_QUEUE,
   WEBHOOK_QUEUE,
   PAYMENTS_EXPIRE_QUEUE,
   OUTBOX_RELAY_QUEUE,
+  SUBSCRIPTION_BILLING_QUEUE,
+  SUBSCRIPTION_DUNNING_QUEUE,
+  INSTALLMENT_EXPIRY_QUEUE,
 ] as const;
 
 export type WorkerConsumerQueue = (typeof WORKER_CONSUMER_QUEUES)[number];
@@ -110,6 +152,9 @@ export interface WorkerRuntimeStores {
   lightning: LightningSettlementWatcherDeps;
   outbox: OutboxRelayDeps;
   expire: ExpirePaymentsDeps;
+  subscriptionBilling: SubscriptionBillingDeps;
+  dunning: DunningRetryDeps;
+  installmentExpiry: InstallmentExpiryDeps;
 }
 
 export interface WorkerRuntimeFactories {
@@ -118,10 +163,13 @@ export interface WorkerRuntimeFactories {
   lightning: typeof createLightningSettlementWorker;
   outbox: typeof createOutboxRelayWorker;
   expire: typeof createExpirePaymentsWorker;
+  subscriptionBilling: typeof createSubscriptionBillingWorker;
+  dunning: typeof createDunningRetryWorker;
+  installmentExpiry: typeof createInstallmentExpiryWorker;
 }
 
 export interface WorkerRuntime {
-  /** All started BullMQ workers (always length 5). */
+  /** All started BullMQ workers (always length 8). */
   workers: Worker[];
   /** Queue names the runtime is consuming. */
   queues: readonly WorkerConsumerQueue[];
@@ -130,9 +178,7 @@ export interface WorkerRuntime {
 }
 
 /**
- * Start all five queue consumers.
- * Stores are required so on-chain, Lightning, outbox, and expiry never stay as
- * unreferenced `void` imports.
+ * Start all eight queue consumers (5 settlement/outbox + 3 Phase 11 billing).
  */
 export function startWorkerRuntime(options: {
   redisUrl: string;
@@ -148,6 +194,11 @@ export function startWorkerRuntime(options: {
     lightning: options.factories?.lightning ?? createLightningSettlementWorker,
     outbox: options.factories?.outbox ?? createOutboxRelayWorker,
     expire: options.factories?.expire ?? createExpirePaymentsWorker,
+    subscriptionBilling:
+      options.factories?.subscriptionBilling ?? createSubscriptionBillingWorker,
+    dunning: options.factories?.dunning ?? createDunningRetryWorker,
+    installmentExpiry:
+      options.factories?.installmentExpiry ?? createInstallmentExpiryWorker,
   };
 
   const auditWriter =
@@ -176,6 +227,19 @@ export function startWorkerRuntime(options: {
   workers.push(factories.lightning({ connection, deps: options.stores.lightning }));
   workers.push(factories.outbox({ connection, deps: options.stores.outbox }));
   workers.push(factories.expire({ connection, deps: options.stores.expire }));
+  workers.push(
+    factories.subscriptionBilling({
+      connection,
+      deps: options.stores.subscriptionBilling,
+    }),
+  );
+  workers.push(factories.dunning({ connection, deps: options.stores.dunning }));
+  workers.push(
+    factories.installmentExpiry({
+      connection,
+      deps: options.stores.installmentExpiry,
+    }),
+  );
 
   let shuttingDown = false;
   const shutdown = async (signal?: string): Promise<void> => {

@@ -106,6 +106,12 @@ function idempotencyScope(merchantId: string, request: FastifyRequest): string {
   if (path.includes('/microcredits/')) {
     return `merchant:${merchantId}:microcredits`;
   }
+  if (path.includes('/installment-plans')) {
+    return `merchant:${merchantId}:installments`;
+  }
+  if (path.includes('/subscriptions')) {
+    return `merchant:${merchantId}:subscriptions`;
+  }
   return `merchant:${merchantId}:payments`;
 }
 
@@ -122,8 +128,22 @@ function isIdempotentRoute(request: FastifyRequest): boolean {
   if (path === '/v1/payments') {
     return true;
   }
+  if (path === '/v1/installment-plans') {
+    return true;
+  }
   // /v1/microcredits/accounts/:id/topup|debit
-  return /^\/v1\/microcredits\/accounts\/[^/]+\/(topup|debit)$/.test(path);
+  if (/^\/v1\/microcredits\/accounts\/[^/]+\/(topup|debit)$/.test(path)) {
+    return true;
+  }
+  // /v1/installment-plans/:id/payments
+  if (/^\/v1\/installment-plans\/[^/]+\/payments$/.test(path)) {
+    return true;
+  }
+  // /v1/subscriptions/:id/renew
+  if (/^\/v1\/subscriptions\/[^/]+\/renew$/.test(path)) {
+    return true;
+  }
+  return false;
 }
 
 export async function maybeReplayIdempotent(
