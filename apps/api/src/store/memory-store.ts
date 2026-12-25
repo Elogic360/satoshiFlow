@@ -17,6 +17,9 @@ import type {
   LightningAttemptRecord,
   MerchantRecord,
   MerchantUserRecord,
+  MicroCreditAccountRecord,
+  MicroCreditLedgerEntryRecord,
+  MicroCreditPendingTopupRecord,
   OutboxEventStoreRecord,
   PaymentIntentRecord,
   WalletConfigRecord,
@@ -55,6 +58,12 @@ export class MemoryStore implements AppStore {
   readonly outboxByIdempotency = new Map<string, string>();
   readonly reconciliationRuns = new Map<string, ReconciliationRunRecord>();
   readonly reconciliationDiscrepancies = new Map<string, ReconciliationDiscrepancyRecord>();
+  readonly microCreditAccounts = new Map<string, MicroCreditAccountRecord>();
+  readonly microCreditAccountsByMerchantRef = new Map<string, string>();
+  readonly microCreditEntries = new Map<string, MicroCreditLedgerEntryRecord>();
+  readonly microCreditEntriesByIdempotency = new Map<string, string>();
+  readonly microCreditPendingTopups = new Map<string, MicroCreditPendingTopupRecord>();
+  readonly microCreditPendingTopupsByPayment = new Map<string, string>();
 
   async createMerchant(input: {
     name: string;
@@ -239,10 +248,19 @@ export class MemoryStore implements AppStore {
   }
 
   async createPayment(
-    record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt'>,
+    record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt' | 'feeMsats' | 'requiredConfirmations'> & {
+      feeMsats?: bigint | null;
+      requiredConfirmations?: number;
+    },
   ): Promise<PaymentIntentRecord> {
     const now = new Date();
-    const created: PaymentIntentRecord = { ...record, createdAt: now, updatedAt: now };
+    const created: PaymentIntentRecord = {
+      ...record,
+      feeMsats: record.feeMsats ?? null,
+      requiredConfirmations: record.requiredConfirmations ?? 1,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.payments.set(created.id, created);
     return created;
   }
@@ -305,6 +323,9 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date(),
     };
     this.payments.set(paymentId, updated);
+    if (status === 'PAID' || status === 'ACCOUNTED') {
+      await this.settleMicroCreditTopupFromPayment(paymentId);
+    }
     return updated;
   }
 
@@ -325,14 +346,25 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date(),
     };
     this.payments.set(paymentId, updated);
+    const nextStatus = updated.status;
+    if (nextStatus === 'PAID' || nextStatus === 'ACCOUNTED') {
+      await this.settleMicroCreditTopupFromPayment(paymentId);
+    }
     return updated;
   }
 
   async createFeeObligation(
-    record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>,
+    record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt' | 'feeMsats'> & {
+      feeMsats?: bigint | null;
+    },
   ): Promise<FeeObligationRecord> {
     const now = new Date();
-    const created: FeeObligationRecord = { ...record, createdAt: now, updatedAt: now };
+    const created: FeeObligationRecord = {
+      ...record,
+      feeMsats: record.feeMsats ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.feeObligations.set(created.id, created);
     return created;
   }
@@ -369,6 +401,206 @@ export class MemoryStore implements AppStore {
       metrics.recordFeeObligation('settled');
     }
     return updated;
+  }
+
+  async upsertMicroCreditAccount(input: {
+    merchantId: string;
+    customerRef: string;
+  }): Promise<MicroCreditAccountRecord> {
+    const key = `${input.merchantId}::${input.customerRef}`;
+    const existingId = this.microCreditAccountsByMerchantRef.get(key);
+    if (existingId) {
+      const existing = this.microCreditAccounts.get(existingId);
+      if (existing) {
+        return existing;
+      }
+    }
+    const now = new Date();
+    const account: MicroCreditAccountRecord = {
+      id: createPrefixedId('mca'),
+      merchantId: input.merchantId,
+      customerRef: input.customerRef,
+      balanceMsats: 0n,
+      totalCreditedMsats: 0n,
+      totalDebitedMsats: 0n,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.microCreditAccounts.set(account.id, account);
+    this.microCreditAccountsByMerchantRef.set(key, account.id);
+    return account;
+  }
+
+  async getMicroCreditAccount(
+    merchantId: string,
+    accountId: string,
+  ): Promise<MicroCreditAccountRecord | null> {
+    const account = this.microCreditAccounts.get(accountId);
+    if (!account || account.merchantId !== merchantId) {
+      return null;
+    }
+    return account;
+  }
+
+  async listMicroCreditEntries(
+    accountId: string,
+    limit = 20,
+  ): Promise<MicroCreditLedgerEntryRecord[]> {
+    return [...this.microCreditEntries.values()]
+      .filter((e) => e.accountId === accountId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit);
+  }
+
+  async getMicroCreditEntryByIdempotency(
+    idempotencyKey: string,
+  ): Promise<MicroCreditLedgerEntryRecord | null> {
+    const id = this.microCreditEntriesByIdempotency.get(idempotencyKey);
+    return id ? (this.microCreditEntries.get(id) ?? null) : null;
+  }
+
+  async debitMicroCredit(input: {
+    merchantId: string;
+    accountId: string;
+    amountMsats: bigint;
+    idempotencyKey: string;
+    paymentIntentId?: string | null;
+    memo?: string | null;
+  }): Promise<{
+    account: MicroCreditAccountRecord;
+    entry: MicroCreditLedgerEntryRecord;
+    replay: boolean;
+  } | null> {
+    const existingEntry = await this.getMicroCreditEntryByIdempotency(input.idempotencyKey);
+    if (existingEntry) {
+      const account = this.microCreditAccounts.get(existingEntry.accountId);
+      if (!account || account.merchantId !== input.merchantId) {
+        return null;
+      }
+      return { account, entry: existingEntry, replay: true };
+    }
+
+    const account = await this.getMicroCreditAccount(input.merchantId, input.accountId);
+    if (!account) {
+      return null;
+    }
+    if (account.balanceMsats < input.amountMsats) {
+      return null;
+    }
+
+    const now = new Date();
+    const entry: MicroCreditLedgerEntryRecord = {
+      id: createPrefixedId('mce'),
+      accountId: account.id,
+      direction: 'DEBIT',
+      amountMsats: input.amountMsats,
+      idempotencyKey: input.idempotencyKey,
+      paymentIntentId: input.paymentIntentId ?? null,
+      memo: input.memo ?? null,
+      createdAt: now,
+    };
+    const updated: MicroCreditAccountRecord = {
+      ...account,
+      balanceMsats: account.balanceMsats - input.amountMsats,
+      totalDebitedMsats: account.totalDebitedMsats + input.amountMsats,
+      updatedAt: now,
+    };
+    this.microCreditAccounts.set(account.id, updated);
+    this.microCreditEntries.set(entry.id, entry);
+    this.microCreditEntriesByIdempotency.set(entry.idempotencyKey, entry.id);
+    return { account: updated, entry, replay: false };
+  }
+
+  async createMicroCreditPendingTopup(input: {
+    accountId: string;
+    merchantId: string;
+    paymentIntentId: string;
+    amountMsats: bigint;
+  }): Promise<MicroCreditPendingTopupRecord> {
+    const now = new Date();
+    const pending: MicroCreditPendingTopupRecord = {
+      id: createPrefixedId('mct'),
+      accountId: input.accountId,
+      merchantId: input.merchantId,
+      paymentIntentId: input.paymentIntentId,
+      amountMsats: input.amountMsats,
+      credited: false,
+      createdAt: now,
+      creditedAt: null,
+    };
+    this.microCreditPendingTopups.set(pending.id, pending);
+    this.microCreditPendingTopupsByPayment.set(input.paymentIntentId, pending.id);
+    return pending;
+  }
+
+  async getMicroCreditPendingTopupByPayment(
+    paymentIntentId: string,
+  ): Promise<MicroCreditPendingTopupRecord | null> {
+    const id = this.microCreditPendingTopupsByPayment.get(paymentIntentId);
+    return id ? (this.microCreditPendingTopups.get(id) ?? null) : null;
+  }
+
+  async settleMicroCreditTopupFromPayment(paymentIntentId: string): Promise<{
+    account: MicroCreditAccountRecord;
+    entry: MicroCreditLedgerEntryRecord | null;
+    settled: boolean;
+  } | null> {
+    const pending = await this.getMicroCreditPendingTopupByPayment(paymentIntentId);
+    if (!pending) {
+      return null;
+    }
+    const account = this.microCreditAccounts.get(pending.accountId);
+    if (!account) {
+      return null;
+    }
+    if (pending.credited) {
+      return { account, entry: null, settled: false };
+    }
+
+    const payment = this.payments.get(paymentIntentId);
+    if (!payment || (payment.status !== 'PAID' && payment.status !== 'ACCOUNTED')) {
+      return { account, entry: null, settled: false };
+    }
+
+    const idempotencyKey = `microcredit-topup:${paymentIntentId}`;
+    const existingEntry = await this.getMicroCreditEntryByIdempotency(idempotencyKey);
+    if (existingEntry) {
+      const marked: MicroCreditPendingTopupRecord = {
+        ...pending,
+        credited: true,
+        creditedAt: existingEntry.createdAt,
+      };
+      this.microCreditPendingTopups.set(pending.id, marked);
+      return { account, entry: existingEntry, settled: false };
+    }
+
+    const now = new Date();
+    const entry: MicroCreditLedgerEntryRecord = {
+      id: createPrefixedId('mce'),
+      accountId: account.id,
+      direction: 'CREDIT',
+      amountMsats: pending.amountMsats,
+      idempotencyKey,
+      paymentIntentId,
+      memo: 'topup_settled',
+      createdAt: now,
+    };
+    const updated: MicroCreditAccountRecord = {
+      ...account,
+      balanceMsats: account.balanceMsats + pending.amountMsats,
+      totalCreditedMsats: account.totalCreditedMsats + pending.amountMsats,
+      updatedAt: now,
+    };
+    const marked: MicroCreditPendingTopupRecord = {
+      ...pending,
+      credited: true,
+      creditedAt: now,
+    };
+    this.microCreditAccounts.set(account.id, updated);
+    this.microCreditEntries.set(entry.id, entry);
+    this.microCreditEntriesByIdempotency.set(entry.idempotencyKey, entry.id);
+    this.microCreditPendingTopups.set(pending.id, marked);
+    return { account: updated, entry, settled: true };
   }
 
   async createBitcoinAttempt(

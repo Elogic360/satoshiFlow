@@ -157,7 +157,10 @@ export class BitcoinRailService {
       merchantReceivedSats: null,
       feeReceivedSats: null,
       confirmations: 0,
-      requiredConfirmations: this.config.requiredConfirmations,
+      requiredConfirmations: Math.max(
+        input.payment.requiredConfirmations,
+        this.config.requiredConfirmations,
+      ),
       rbfFlag: false,
       blockHash: null,
       status: 'INSTR_ISSUED',
@@ -181,6 +184,7 @@ export class BitcoinRailService {
         merchantId: input.payment.merchantId,
         paymentIntentId: input.payment.id,
         amountSats: input.payment.feeAmountSats,
+        feeMsats: input.payment.feeMsats,
         status: 'OPEN',
         reason: plan.feeBelowDust ? 'ONCHAIN_FEE_SUB_DUST' : 'ONCHAIN_WALLET_NO_MULTI_OUTPUT',
         dueAt: null,
@@ -314,13 +318,19 @@ export class BitcoinRailService {
       });
 
       if (this.config.watchQueue) {
+        const attempt = await this.store.getBitcoinAttempt(paymentId);
+        const requiredConfirmations = Math.max(
+          payment.requiredConfirmations,
+          attempt?.requiredConfirmations ?? this.config.requiredConfirmations,
+          this.config.requiredConfirmations,
+        );
         await this.config.watchQueue.add(
           'check-confirmations',
           {
             paymentId,
             merchantId,
             txid: result.txid,
-            requiredConfirmations: this.config.requiredConfirmations,
+            requiredConfirmations,
           },
           {
             jobId: `onchain:${result.txid}`,

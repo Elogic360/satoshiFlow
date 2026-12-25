@@ -8,6 +8,7 @@ export type SatoshiFlowApiErrorCode =
   | 'QUOTE_EXPIRED'
   | 'INVALID_STATE_TRANSITION'
   | 'SIMULATION_DISABLED'
+  | 'PAYMENT_REQUIRED'
   | 'CONFIG_ERROR'
   | 'RATE_LIMITED'
   | 'INTERNAL'
@@ -105,6 +106,22 @@ export class SatoshiFlowValidationError extends SatoshiFlowApiError {
   }
 }
 
+export class SatoshiFlowPaymentRequiredError extends SatoshiFlowApiError {
+  readonly wwwAuthenticate: string | undefined;
+
+  constructor(
+    message: string,
+    options: Omit<ConstructorParameters<typeof SatoshiFlowApiError>[1], 'code'> & {
+      code?: SatoshiFlowApiErrorCode;
+      wwwAuthenticate?: string;
+    },
+  ) {
+    super(message, { ...options, code: options.code ?? 'PAYMENT_REQUIRED', status: options.status || 402 });
+    this.name = 'SatoshiFlowPaymentRequiredError';
+    this.wwwAuthenticate = options.wwwAuthenticate;
+  }
+}
+
 export class SatoshiFlowNetworkError extends SatoshiFlowApiError {
   constructor(message: string, cause?: unknown) {
     super(message, { status: 0, code: 'NETWORK', cause });
@@ -127,6 +144,7 @@ function mapStatusToCode(status: number): SatoshiFlowApiErrorCode {
   if (status === 400) return 'INVALID_ARGUMENT';
   if (status === 401) return 'UNAUTHORIZED';
   if (status === 403) return 'FORBIDDEN';
+  if (status === 402) return 'PAYMENT_REQUIRED';
   if (status === 404) return 'NOT_FOUND';
   if (status === 409) return 'CONFLICT';
   if (status === 410) return 'QUOTE_EXPIRED';
@@ -159,6 +177,14 @@ export function errorFromHttpResponse(
 
   if (status === 401 || status === 403) {
     return new SatoshiFlowAuthError(message, base);
+  }
+  if (status === 402 || code === 'PAYMENT_REQUIRED') {
+    const wwwAuthenticate =
+      headers?.get('www-authenticate') ?? headers?.get('WWW-Authenticate') ?? undefined;
+    return new SatoshiFlowPaymentRequiredError(message, {
+      ...base,
+      ...(wwwAuthenticate !== undefined ? { wwwAuthenticate } : {}),
+    });
   }
   if (status === 404) {
     return new SatoshiFlowNotFoundError(message, base);
@@ -207,6 +233,7 @@ function normalizeCode(raw: string | undefined, status: number): SatoshiFlowApiE
     'QUOTE_EXPIRED',
     'INVALID_STATE_TRANSITION',
     'SIMULATION_DISABLED',
+    'PAYMENT_REQUIRED',
     'CONFIG_ERROR',
     'RATE_LIMITED',
     'INTERNAL',

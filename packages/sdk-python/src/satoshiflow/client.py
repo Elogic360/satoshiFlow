@@ -9,6 +9,7 @@ from satoshiflow.http import HttpClient, SleepFn, UrlOpen
 from satoshiflow.resources.checkout import CheckoutResource
 from satoshiflow.resources.fee_obligations import FeeObligationsResource
 from satoshiflow.resources.ledger import LedgerResource
+from satoshiflow.resources.microcredits import MicrocreditsResource
 from satoshiflow.resources.payments import PaymentsResource
 from satoshiflow.resources.reconciliation import ReconciliationResource
 from satoshiflow.resources.webhooks import WebhooksResource
@@ -67,6 +68,7 @@ class SatoshiFlowClient:
         self.checkout = CheckoutResource(self.http, resolved_base_url, urlopen=urlopen)
         self.webhooks = WebhooksResource(self.http)
         self.fee_obligations = FeeObligationsResource(self.http)
+        self.microcredits = MicrocreditsResource(self.http)
         self.ledger = LedgerResource(self.http)
         self.reconciliation = ReconciliationResource(self.http)
 
@@ -136,6 +138,32 @@ class SatoshiFlowClient:
         **kwargs: Any,
     ) -> Any:
         return self.fee_obligations.create_settle_invoice(id, input, **kwargs)
+
+    def create_micro_credit_account(
+        self,
+        input: Mapping[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        return self.microcredits.create_account(input, **kwargs)
+
+    def get_micro_credit_account(self, id: str) -> Any:
+        return self.microcredits.get_account(id)
+
+    def create_micro_credit_topup(
+        self,
+        id: str,
+        input: Mapping[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        return self.microcredits.create_topup(id, input, **kwargs)
+
+    def debit_micro_credit(
+        self,
+        id: str,
+        input: Mapping[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        return self.microcredits.debit(id, input, **kwargs)
 
     def list_webhook_deliveries(self) -> Any:
         return self.webhooks.list_deliveries()

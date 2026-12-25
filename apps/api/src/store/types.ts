@@ -73,6 +73,8 @@ export interface PaymentIntentRecord {
   feeAmountSats: bigint;
   totalAmountSats: bigint;
   feeBps: number;
+  feeMsats: bigint | null;
+  requiredConfirmations: number;
   merchantPaymentStatus: string;
   feePaymentStatus: string;
   settlementStatus: PaymentStatus;
@@ -127,6 +129,7 @@ export interface FeeObligationRecord {
   merchantId: string;
   paymentIntentId: string | null;
   amountSats: bigint;
+  feeMsats: bigint | null;
   status: 'OPEN' | 'INVOICED' | 'PAID' | 'CANCELLED' | 'WRITTEN_OFF';
   reason:
     | 'ONCHAIN_FEE_SUB_DUST'
@@ -137,6 +140,39 @@ export interface FeeObligationRecord {
   paidAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface MicroCreditAccountRecord {
+  id: string;
+  merchantId: string;
+  customerRef: string;
+  balanceMsats: bigint;
+  totalCreditedMsats: bigint;
+  totalDebitedMsats: bigint;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MicroCreditLedgerEntryRecord {
+  id: string;
+  accountId: string;
+  direction: 'CREDIT' | 'DEBIT';
+  amountMsats: bigint;
+  idempotencyKey: string;
+  paymentIntentId: string | null;
+  memo: string | null;
+  createdAt: Date;
+}
+
+export interface MicroCreditPendingTopupRecord {
+  id: string;
+  accountId: string;
+  merchantId: string;
+  paymentIntentId: string;
+  amountMsats: bigint;
+  credited: boolean;
+  createdAt: Date;
+  creditedAt: Date | null;
 }
 
 export interface BitcoinAttemptRecord {
@@ -278,7 +314,12 @@ export interface AppStore {
   /** Atomically allocate and return the next derivation index for a merchant. */
   allocateDerivationIndex(merchantId: string): Promise<number>;
 
-  createPayment(record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt'>): Promise<PaymentIntentRecord>;
+  createPayment(
+    record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt' | 'feeMsats' | 'requiredConfirmations'> & {
+      feeMsats?: bigint | null;
+      requiredConfirmations?: number;
+    },
+  ): Promise<PaymentIntentRecord>;
   getPayment(merchantId: string, paymentId: string): Promise<PaymentIntentRecord | null>;
   getPaymentById(paymentId: string): Promise<PaymentIntentRecord | null>;
   getPaymentByIdempotency(
@@ -302,7 +343,11 @@ export interface AppStore {
     >,
   ): Promise<PaymentIntentRecord | null>;
 
-  createFeeObligation(record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt'>): Promise<FeeObligationRecord>;
+  createFeeObligation(
+    record: Omit<FeeObligationRecord, 'createdAt' | 'updatedAt' | 'feeMsats'> & {
+      feeMsats?: bigint | null;
+    },
+  ): Promise<FeeObligationRecord>;
   getFeeObligation(merchantId: string, id: string): Promise<FeeObligationRecord | null>;
   getFeeObligationById(id: string): Promise<FeeObligationRecord | null>;
   listFeeObligations(merchantId: string): Promise<FeeObligationRecord[]>;
@@ -310,6 +355,57 @@ export interface AppStore {
     id: string,
     patch: Partial<Omit<FeeObligationRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
   ): Promise<FeeObligationRecord | null>;
+
+  upsertMicroCreditAccount(input: {
+    merchantId: string;
+    customerRef: string;
+  }): Promise<MicroCreditAccountRecord>;
+  getMicroCreditAccount(
+    merchantId: string,
+    accountId: string,
+  ): Promise<MicroCreditAccountRecord | null>;
+  listMicroCreditEntries(
+    accountId: string,
+    limit?: number,
+  ): Promise<MicroCreditLedgerEntryRecord[]>;
+  getMicroCreditEntryByIdempotency(
+    idempotencyKey: string,
+  ): Promise<MicroCreditLedgerEntryRecord | null>;
+  /**
+   * Atomically debit amountMsats when balance is sufficient.
+   * Returns null when insufficient (caller maps to HTTP 402 / L402).
+   * Idempotent on idempotencyKey (replay returns existing entry + account).
+   */
+  debitMicroCredit(input: {
+    merchantId: string;
+    accountId: string;
+    amountMsats: bigint;
+    idempotencyKey: string;
+    paymentIntentId?: string | null;
+    memo?: string | null;
+  }): Promise<{
+    account: MicroCreditAccountRecord;
+    entry: MicroCreditLedgerEntryRecord;
+    replay: boolean;
+  } | null>;
+  createMicroCreditPendingTopup(input: {
+    accountId: string;
+    merchantId: string;
+    paymentIntentId: string;
+    amountMsats: bigint;
+  }): Promise<MicroCreditPendingTopupRecord>;
+  getMicroCreditPendingTopupByPayment(
+    paymentIntentId: string,
+  ): Promise<MicroCreditPendingTopupRecord | null>;
+  /**
+   * Credit balance ONLY after a node-verified payment reaches PAID/ACCOUNTED.
+   * Idempotent: second call is a no-op once credited=true.
+   */
+  settleMicroCreditTopupFromPayment(paymentIntentId: string): Promise<{
+    account: MicroCreditAccountRecord;
+    entry: MicroCreditLedgerEntryRecord | null;
+    settled: boolean;
+  } | null>;
 
   createBitcoinAttempt(
     record: Omit<BitcoinAttemptRecord, 'createdAt' | 'updatedAt'>,

@@ -8,6 +8,9 @@ export function sendError(
   error: unknown,
 ): FastifyReply {
   if (error instanceof SatoshiFlowError) {
+    for (const [header, value] of Object.entries(error.headers)) {
+      void reply.header(header, value);
+    }
     return reply.status(error.statusCode).send({
       error: {
         code: error.code,

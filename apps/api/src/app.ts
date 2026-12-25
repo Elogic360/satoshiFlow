@@ -12,8 +12,11 @@ import {
 } from '@satoshiflow/observability';
 import {
   createApiKeyRequestSchema,
+  createMicroCreditAccountRequestSchema,
+  createMicroCreditTopupRequestSchema,
   createPaymentRequestSchema,
   createWebhookEndpointSchema,
+  debitMicroCreditRequestSchema,
   inviteUserRequestSchema,
   lightningWalletConfigSchema,
   listLedgerEntriesQuerySchema,
@@ -40,6 +43,7 @@ import {
   type ExchangeRateProvider,
 } from './services/exchange-rate.js';
 import { PaymentService } from './services/payments.js';
+import { MicroCreditService } from './services/microcredits.js';
 import { BitcoinRailService } from './services/bitcoin-rail.js';
 import {
   buildLndNodeClient,
@@ -84,6 +88,7 @@ export interface AppServices {
   auth: AuthService;
   apiKeys: ApiKeyService;
   payments: PaymentService;
+  microcredits: MicroCreditService;
   paymentRouter: PaymentRouter;
   bitcoinRail: BitcoinRailService;
   lightningRail: LightningRailService;
@@ -178,10 +183,12 @@ export async function buildApp(
       feeBps: config.env.SATOSHIFLOW_FEE_BPS,
       minOnchainFeeSats: BigInt(config.env.SATOSHIFLOW_MIN_ONCHAIN_FEE_SATS),
       checkoutBaseUrl: config.env.CHECKOUT_BASE_URL,
+      requiredConfirmations: config.env.BITCOIN_REQUIRED_CONFIRMATIONS,
     },
     bitcoinRail,
     lightningRail,
   );
+  const microcredits = new MicroCreditService(store, payments);
   const webhooks = new WebhookService(store, options.webhookQueue ?? null);
   const outboxWriter = new OutboxWriter(store, options.webhookQueue ?? null);
   const eventBus = options.eventBus ?? new CheckoutEventBus();
@@ -672,6 +679,56 @@ export async function buildApp(
     });
   });
 
+  // --- Micro-credits (L402 prepaid metering) ---
+  app.post('/v1/microcredits/accounts', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    const body = createMicroCreditAccountRequestSchema.parse(request.body);
+    const account = await microcredits.createOrGetAccount(request.auth!.merchantId, body);
+    return reply.status(201).send(account);
+  });
+
+  app.get('/v1/microcredits/accounts/:id', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return microcredits.getAccount(request.auth!.merchantId, id);
+  });
+
+  app.post('/v1/microcredits/accounts/:id/topup', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    if (await maybeReplayIdempotent(request, reply)) {
+      return;
+    }
+    const { id } = request.params as { id: string };
+    const body = createMicroCreditTopupRequestSchema.parse(request.body);
+    const result = await microcredits.createTopup(
+      request.auth!.merchantId,
+      id,
+      body,
+      request.idempotencyKey!,
+    );
+    return reply.status(201).send(result);
+  });
+
+  app.post('/v1/microcredits/accounts/:id/debit', {
+    preHandler: [app.authenticate, app.requireScope('payments:write')],
+  }, async (request, reply) => {
+    if (await maybeReplayIdempotent(request, reply)) {
+      return;
+    }
+    const { id } = request.params as { id: string };
+    const body = debitMicroCreditRequestSchema.parse(request.body);
+    const result = await microcredits.debit(
+      request.auth!.merchantId,
+      id,
+      body,
+      request.idempotencyKey!,
+    );
+    return reply.status(result.replay ? 200 : 201).send(result);
+  });
+
   // Explicitly reject simulation confirm outside lab
   app.post('/v1/payments/:id/confirm', async () => {
     throw new SimulationDisabledError();
@@ -826,6 +883,7 @@ export async function buildApp(
     auth,
     apiKeys,
     payments,
+    microcredits,
     paymentRouter,
     bitcoinRail,
     lightningRail,

@@ -11,6 +11,7 @@ import {
   SatoshiFlowClient,
   SatoshiFlowConflictError,
   SatoshiFlowNotFoundError,
+  SatoshiFlowPaymentRequiredError,
   SatoshiFlowRateLimitError,
   SatoshiFlowValidationError,
   SatoshiFlowWebhookSignatureError,
@@ -375,6 +376,146 @@ describe('@satoshiflow/sdk-js', () => {
     );
   });
 
+  it('microcredits resource covers create/get/topup/debit and maps HTTP 402 to L402 error', async () => {
+    const paths: string[] = [];
+    const fetchImpl = mockFetch(async (url, init) => {
+      const u = new URL(url);
+      paths.push(`${init?.method ?? 'GET'} ${u.pathname}`);
+      if (u.pathname === '/v1/microcredits/accounts' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: 'mca_1',
+            customer_ref: 'c1',
+            balance_msats: '0',
+            balance_sats: '0',
+            remainder_msats: '0',
+            total_credited_msats: '0',
+            total_debited_msats: '0',
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }),
+          { status: 201 },
+        );
+      }
+      if (u.pathname === '/v1/microcredits/accounts/mca_1' && init?.method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            id: 'mca_1',
+            customer_ref: 'c1',
+            balance_msats: '10000',
+            balance_sats: '10',
+            remainder_msats: '0',
+            total_credited_msats: '10000',
+            total_debited_msats: '0',
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            recent_entries: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (u.pathname.endsWith('/topup')) {
+        return new Response(
+          JSON.stringify({
+            account_id: 'mca_1',
+            payment: paymentFixture,
+            amount_sats: '10',
+            amount_msats: '10000',
+            credited: false,
+            message: 'Top-up Payment Intent created.',
+          }),
+          { status: 201 },
+        );
+      }
+      if (u.pathname.endsWith('/debit')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { amountMsats?: string };
+        if (body.amountMsats === '999999') {
+          return new Response(
+            JSON.stringify({
+              error: { code: 'PAYMENT_REQUIRED', message: 'Insufficient micro-credit balance' },
+            }),
+            {
+              status: 402,
+              headers: {
+                'WWW-Authenticate':
+                  'L402 realm="satoshiflow" error="insufficient_balance" account_id="mca_1"',
+              },
+            },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            account: {
+              id: 'mca_1',
+              customer_ref: 'c1',
+              balance_msats: '9615',
+              balance_sats: '9',
+              remainder_msats: '615',
+              total_credited_msats: '10000',
+              total_debited_msats: '385',
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+            entry: {
+              id: 'mce_1',
+              direction: 'DEBIT',
+              amount_msats: '385',
+              idempotency_key: 'd1',
+              payment_intent_id: null,
+              memo: null,
+              created_at: new Date().toISOString(),
+            },
+            replay: false,
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'nope' } }), {
+        status: 404,
+      });
+    });
+
+    const client = new SatoshiFlowClient({
+      baseUrl: 'http://api.test',
+      apiKey: 'sf_test_abc',
+      fetchImpl,
+    });
+
+    await expect(client.microcredits.createAccount({ customerRef: 'c1' })).resolves.toMatchObject({
+      id: 'mca_1',
+    });
+    await expect(client.microcredits.getAccount('mca_1')).resolves.toMatchObject({
+      balance_msats: '10000',
+    });
+    await expect(
+      client.microcredits.createTopup('mca_1', { amountSats: '10', idempotencyKey: 't1' }),
+    ).resolves.toMatchObject({ credited: false });
+    await expect(
+      client.microcredits.debit('mca_1', { amountMsats: '385', idempotencyKey: 'd1' }),
+    ).resolves.toMatchObject({ entry: { amount_msats: '385' } });
+
+    await expect(
+      client.microcredits.debit('mca_1', { amountMsats: '999999', idempotencyKey: 'fail' }),
+    ).rejects.toBeInstanceOf(SatoshiFlowPaymentRequiredError);
+
+    try {
+      await client.microcredits.debit('mca_1', { amountMsats: '999999', idempotencyKey: 'fail2' });
+    } catch (error) {
+      expect(error).toBeInstanceOf(SatoshiFlowPaymentRequiredError);
+      expect((error as SatoshiFlowPaymentRequiredError).status).toBe(402);
+      expect((error as SatoshiFlowPaymentRequiredError).wwwAuthenticate).toMatch(/^L402/);
+    }
+
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        'POST /v1/microcredits/accounts',
+        'GET /v1/microcredits/accounts/mca_1',
+        'POST /v1/microcredits/accounts/mca_1/topup',
+        'POST /v1/microcredits/accounts/mca_1/debit',
+      ]),
+    );
+  });
+
   it('retries idempotent 429/5xx with exponential backoff', async () => {
     const sleeps: number[] = [];
     let hits = 0;
@@ -533,6 +674,7 @@ describe('@satoshiflow/sdk-js', () => {
       'resources/checkout.ts',
       'resources/webhooks.ts',
       'resources/fee-obligations.ts',
+      'resources/microcredits.ts',
       'resources/ledger.ts',
       'resources/reconciliation.ts',
     ];

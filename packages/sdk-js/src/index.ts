@@ -12,6 +12,7 @@ export {
   SatoshiFlowConflictError,
   SatoshiFlowNetworkError,
   SatoshiFlowNotFoundError,
+  SatoshiFlowPaymentRequiredError,
   SatoshiFlowRateLimitError,
   SatoshiFlowValidationError,
   SatoshiFlowWebhookSignatureError,
@@ -34,9 +35,12 @@ export {
   type BitcoinPayToManyResponse,
   type CancelPaymentResult,
   type CheckoutStreamEvent,
+  type CreateMicroCreditAccountInput,
+  type CreateMicroCreditTopupInput,
   type CreatePaymentInput,
   type CreateReconciliationRunInput,
   type CreateWebhookEndpointInput,
+  type DebitMicroCreditInput,
   type FeeDetails,
   type FeeMode,
   type FeeObligation,
@@ -45,6 +49,10 @@ export {
   type LightningPaymentDetails,
   type ListLedgerEntriesResult,
   type ListPaymentsResult,
+  type MicroCreditAccount,
+  type MicroCreditDebitResult,
+  type MicroCreditLedgerEntry,
+  type MicroCreditTopupResult,
   type PaymentRail,
   type PaymentResponse,
   type PaymentStatus,
@@ -65,5 +73,6 @@ export { PaymentsResource } from './resources/payments.js';
 export { CheckoutResource, type CheckoutEventsHandlers, type CheckoutEventsSubscription } from './resources/checkout.js';
 export { WebhooksResource } from './resources/webhooks.js';
 export { FeeObligationsResource } from './resources/fee-obligations.js';
+export { MicrocreditsResource } from './resources/microcredits.js';
 export { LedgerResource } from './resources/ledger.js';
 export { ReconciliationResource } from './resources/reconciliation.js';
