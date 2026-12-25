@@ -72,6 +72,7 @@ export class LightningRailService {
           merchantId: input.payment.merchantId,
           paymentIntentId: input.payment.id,
           amountSats: input.payment.feeAmountSats,
+          feeMsats: input.payment.feeMsats,
           status: 'OPEN',
           reason: 'LIGHTNING_MERCHANT_PAID_PERIODIC',
           dueAt: null,

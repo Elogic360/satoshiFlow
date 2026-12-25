@@ -108,6 +108,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
       { name: 'Payments' },
       { name: 'Checkout' },
       { name: 'Fee Obligations' },
+      { name: 'Micro Credits' },
       { name: 'Ledger' },
       { name: 'Webhooks' },
       { name: 'Reconciliation' },
@@ -834,6 +835,127 @@ export function buildOpenApiDocument(): Record<string, unknown> {
                 'application/json': {
                   schema: { $ref: '#/components/schemas/SettleFeeObligationResponse' },
                 },
+              },
+            },
+          },
+        },
+      },
+      '/v1/microcredits/accounts': {
+        post: {
+          tags: ['Micro Credits'],
+          summary: 'Create or retrieve a customer micro-credit account',
+          operationId: 'createMicroCreditAccount',
+          security: bearerSecurity,
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateMicroCreditAccountRequest' },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Micro-credit account',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/MicroCreditAccount' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/microcredits/accounts/{id}': {
+        get: {
+          tags: ['Micro Credits'],
+          summary: 'Get micro-credit account balance and recent ledger entries',
+          operationId: 'getMicroCreditAccount',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }],
+          responses: {
+            '200': {
+              description: 'Micro-credit account with recent entries',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/MicroCreditAccount' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/microcredits/accounts/{id}/topup': {
+        post: {
+          tags: ['Micro Credits'],
+          summary:
+            'Create a Lightning Payment Intent to top up prepaid balance (credits ONLY on PAID)',
+          operationId: 'createMicroCreditTopup',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }, idempotencyHeader],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateMicroCreditTopupRequest' },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Top-up Payment Intent created (balance not yet credited)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/MicroCreditTopupResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/microcredits/accounts/{id}/debit': {
+        post: {
+          tags: ['Micro Credits'],
+          summary:
+            'Atomically debit millisatoshi (HTTP 402 + WWW-Authenticate: L402 when insufficient)',
+          operationId: 'debitMicroCredit',
+          security: bearerSecurity,
+          parameters: [{ $ref: '#/components/parameters/ResourceId' }, idempotencyHeader],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/DebitMicroCreditRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Idempotent debit replay',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/MicroCreditDebitResponse' },
+                },
+              },
+            },
+            '201': {
+              description: 'Debit applied',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/MicroCreditDebitResponse' },
+                },
+              },
+            },
+            '402': {
+              description: 'Insufficient balance — L402 challenge',
+              headers: {
+                'WWW-Authenticate': {
+                  schema: { type: 'string' },
+                  description: 'L402 challenge with top-up guidance',
+                },
+              },
+              content: {
+                'application/json': { schema: errorEnvelope },
               },
             },
           },
@@ -1758,6 +1880,115 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             due_at: { type: ['string', 'null'], format: 'date-time' },
             paid_at: { type: ['string', 'null'], format: 'date-time' },
             created_at: { type: 'string', format: 'date-time' },
+          },
+          additionalProperties: false,
+        },
+        CreateMicroCreditAccountRequest: {
+          type: 'object',
+          required: ['customerRef'],
+          properties: {
+            customerRef: { type: 'string', minLength: 1, maxLength: 255 },
+          },
+          additionalProperties: false,
+        },
+        CreateMicroCreditTopupRequest: {
+          type: 'object',
+          required: ['amountSats'],
+          properties: {
+            amountSats: { type: 'string', pattern: '^\\d+$', description: 'Integer sats >= 1' },
+            memo: { type: 'string', maxLength: 500 },
+          },
+          additionalProperties: false,
+        },
+        DebitMicroCreditRequest: {
+          type: 'object',
+          required: ['amountMsats'],
+          properties: {
+            amountMsats: { type: 'string', pattern: '^\\d+$', description: 'Integer msats > 0' },
+            memo: { type: 'string', maxLength: 500 },
+            paymentIntentId: { type: 'string', maxLength: 128 },
+          },
+          additionalProperties: false,
+        },
+        MicroCreditLedgerEntry: {
+          type: 'object',
+          required: [
+            'id',
+            'direction',
+            'amount_msats',
+            'idempotency_key',
+            'payment_intent_id',
+            'memo',
+            'created_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            direction: { type: 'string', enum: ['CREDIT', 'DEBIT'] },
+            amount_msats: { type: 'string' },
+            idempotency_key: { type: 'string' },
+            payment_intent_id: { type: ['string', 'null'] },
+            memo: { type: ['string', 'null'] },
+            created_at: { type: 'string', format: 'date-time' },
+          },
+          additionalProperties: false,
+        },
+        MicroCreditAccount: {
+          type: 'object',
+          required: [
+            'id',
+            'customer_ref',
+            'balance_msats',
+            'balance_sats',
+            'remainder_msats',
+            'total_credited_msats',
+            'total_debited_msats',
+            'created_at',
+            'updated_at',
+          ],
+          properties: {
+            id: { type: 'string' },
+            customer_ref: { type: 'string' },
+            balance_msats: { type: 'string' },
+            balance_sats: { type: 'string' },
+            remainder_msats: { type: 'string' },
+            total_credited_msats: { type: 'string' },
+            total_debited_msats: { type: 'string' },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' },
+            recent_entries: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/MicroCreditLedgerEntry' },
+            },
+          },
+          additionalProperties: false,
+        },
+        MicroCreditTopupResponse: {
+          type: 'object',
+          required: [
+            'account_id',
+            'payment',
+            'amount_sats',
+            'amount_msats',
+            'credited',
+            'message',
+          ],
+          properties: {
+            account_id: { type: 'string' },
+            payment: { $ref: '#/components/schemas/PaymentResponse' },
+            amount_sats: { type: 'string' },
+            amount_msats: { type: 'string' },
+            credited: { type: 'boolean', enum: [false] },
+            message: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+        MicroCreditDebitResponse: {
+          type: 'object',
+          required: ['account', 'entry', 'replay'],
+          properties: {
+            account: { $ref: '#/components/schemas/MicroCreditAccount' },
+            entry: { $ref: '#/components/schemas/MicroCreditLedgerEntry' },
+            replay: { type: 'boolean' },
           },
           additionalProperties: false,
         },

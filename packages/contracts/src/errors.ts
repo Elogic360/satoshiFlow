@@ -8,6 +8,7 @@ export type SatoshiFlowErrorCode =
   | 'QUOTE_EXPIRED'
   | 'INVALID_STATE_TRANSITION'
   | 'SIMULATION_DISABLED'
+  | 'PAYMENT_REQUIRED'
   | 'CONFIG_ERROR'
   | 'INTERNAL';
 
@@ -16,6 +17,8 @@ export interface SatoshiFlowErrorOptions {
   message: string;
   statusCode?: number;
   details?: Record<string, unknown>;
+  /** Optional response headers (e.g. WWW-Authenticate for L402). */
+  headers?: Record<string, string>;
   cause?: unknown;
 }
 
@@ -23,6 +26,7 @@ export class SatoshiFlowError extends Error {
   readonly code: SatoshiFlowErrorCode;
   readonly statusCode: number;
   readonly details: Record<string, unknown>;
+  readonly headers: Record<string, string>;
 
   constructor(options: SatoshiFlowErrorOptions) {
     super(options.message, options.cause !== undefined ? { cause: options.cause } : undefined);
@@ -30,6 +34,7 @@ export class SatoshiFlowError extends Error {
     this.code = options.code;
     this.statusCode = options.statusCode ?? defaultStatusCode(options.code);
     this.details = options.details !== undefined ? options.details : {};
+    this.headers = options.headers !== undefined ? options.headers : {};
   }
 
   toJSON(): Record<string, unknown> {
@@ -54,6 +59,8 @@ function defaultStatusCode(code: SatoshiFlowErrorCode): number {
       return 403;
     case 'NOT_FOUND':
       return 404;
+    case 'PAYMENT_REQUIRED':
+      return 402;
     case 'CONFLICT':
     case 'IDEMPOTENCY_CONFLICT':
     case 'INVALID_STATE_TRANSITION':

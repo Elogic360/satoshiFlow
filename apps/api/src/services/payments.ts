@@ -6,7 +6,13 @@ import {
 } from '@satoshiflow/contracts';
 import { metrics } from '@satoshiflow/observability';
 import { createPrefixedId } from '@satoshiflow/shared';
-import { planOnChainFeeSplit, type OutputScriptType } from '@satoshiflow/money';
+import {
+  calculateFeeMsats,
+  planOnChainFeeSplit,
+  resolveRequiredConfirmations,
+  satsToMsats,
+  type OutputScriptType,
+} from '@satoshiflow/money';
 import type { CreatePaymentRequest, PaymentResponse } from '@satoshiflow/validation';
 import type {
   AppStore,
@@ -26,6 +32,8 @@ export interface PaymentServiceOptions {
   feeBps: number;
   minOnchainFeeSats: bigint;
   checkoutBaseUrl: string;
+  /** Global config floor; amount tier may raise this (never lower). */
+  requiredConfirmations?: number;
 }
 
 export class PaymentService {
@@ -84,6 +92,7 @@ export class PaymentService {
     });
 
     const paymentId = createPrefixedId('pay');
+    const feeMsats = calculateFeeMsats(satsToMsats(plan.merchantSats), plan.feeBps);
 
     const wantsLightning =
       input.railPreference === 'LIGHTNING' || input.railPreference === 'AUTO';
@@ -97,6 +106,15 @@ export class PaymentService {
       input.lightningFeeStrategy === 'MERCHANT_PAID_PERIODIC' &&
       plan.feeSats > 0n;
 
+    const totalAmountSats = lightningDualCustomerPays
+      ? plan.merchantSats + plan.feeSats
+      : plan.totalAmountSats;
+    const requiredConfirmations = resolveRequiredConfirmations(
+      totalAmountSats > plan.merchantSats ? totalAmountSats : plan.merchantSats,
+      null,
+      this.options.requiredConfirmations ?? 1,
+    );
+
     let feeObligationId: string | null = null;
     let feePaymentStatus = 'PENDING';
     if (
@@ -108,6 +126,7 @@ export class PaymentService {
         merchantId,
         paymentIntentId: paymentId,
         amountSats: plan.feeSats,
+        feeMsats,
         status: 'OPEN',
         reason: resolveObligationReason(plan.reason, input),
         dueAt: null,
@@ -131,10 +150,10 @@ export class PaymentService {
       lightningFeeStrategy: input.lightningFeeStrategy,
       merchantAmountSats: plan.merchantSats,
       feeAmountSats: plan.feeSats,
-      totalAmountSats: lightningDualCustomerPays
-        ? plan.merchantSats + plan.feeSats
-        : plan.totalAmountSats,
+      totalAmountSats,
       feeBps: plan.feeBps,
+      feeMsats,
+      requiredConfirmations,
       merchantPaymentStatus: 'PENDING',
       feePaymentStatus,
       settlementStatus: 'PAYMENT_READY',

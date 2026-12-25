@@ -160,6 +160,7 @@ model Merchant {
   webhookEndpoints WebhookEndpoint[]
   auditLogs        AuditLog[]
   reconciliationRuns ReconciliationRun[]
+  microCreditAccounts MicroCreditAccount[]
 }
 
 model MerchantUser {
@@ -243,6 +244,10 @@ model PaymentIntent {
   feeAmountSats      BigInt
   totalAmountSats    BigInt
   feeBps             Int    @default(50)
+  /// Optional sub-satoshi fee accrual (millisatoshi). Sat columns remain authoritative for settlement.
+  feeMsats           BigInt?
+  /// On-chain confirmation floor (amount-tiered; attempt may raise further).
+  requiredConfirmations Int @default(1)
 
   /// Independent settlement legs (merchant receipt vs platform fee)
   merchantPaymentStatus LegSettlementStatus @default(PENDING)
@@ -272,6 +277,7 @@ model PaymentIntent {
   ledgerJournalEntries   LedgerJournalEntry[]
   auditLogs              AuditLog[]
   reconciliationDiscrepancies ReconciliationDiscrepancy[]
+  microCreditLedgerEntries MicroCreditLedgerEntry[]
 
   @@unique([merchantId, idempotencyKey])
   @@index([status])
@@ -356,6 +362,8 @@ model FeeObligation {
   paymentIntentId String?
 
   amountSats BigInt
+  /// Optional sub-satoshi fee accrual (millisatoshi). amountSats remains the settled sat floor.
+  feeMsats   BigInt?
   status     FeeObligationStatus @default(OPEN)
   reason     FeeObligationReason
   dueAt      DateTime?
@@ -369,6 +377,51 @@ model FeeObligation {
   paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
 
   @@index([merchantId, status])
+  @@index([paymentIntentId])
+}
+
+// ---------------------------------------------------------------------------
+// Prepaid micro-credit metering (L402 / AI micropayments) — millisatoshi
+// ---------------------------------------------------------------------------
+
+enum MicroCreditDirection {
+  CREDIT
+  DEBIT
+}
+
+/// Merchant-scoped prepaid balance in millisatoshi (never custodial BTC keys).
+model MicroCreditAccount {
+  id                 String   @id @default(cuid())
+  merchantId         String
+  customerRef        String
+  balanceMsats       BigInt   @default(0)
+  totalCreditedMsats BigInt   @default(0)
+  totalDebitedMsats  BigInt   @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  merchant Merchant                 @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  entries  MicroCreditLedgerEntry[]
+
+  @@unique([merchantId, customerRef])
+  @@index([merchantId])
+}
+
+/// Append-only micro-credit ledger — UPDATE/DELETE rejected by DB triggers.
+model MicroCreditLedgerEntry {
+  id              String               @id @default(cuid())
+  accountId       String
+  direction       MicroCreditDirection
+  amountMsats     BigInt
+  idempotencyKey  String               @unique
+  paymentIntentId String?
+  memo            String?
+  createdAt       DateTime             @default(now())
+
+  account       MicroCreditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  paymentIntent PaymentIntent?     @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
   @@index([paymentIntentId])
 }
 

@@ -17,6 +17,7 @@ KNOWN_ERROR_CODES: frozenset[str] = frozenset(
         "QUOTE_EXPIRED",
         "INVALID_STATE_TRANSITION",
         "SIMULATION_DISABLED",
+        "PAYMENT_REQUIRED",
         "CONFIG_ERROR",
         "RATE_LIMITED",
         "INTERNAL",
@@ -34,6 +35,8 @@ def map_status_to_code(status: int) -> str:
         return "UNAUTHORIZED"
     if status == 403:
         return "FORBIDDEN"
+    if status == 402:
+        return "PAYMENT_REQUIRED"
     if status == 404:
         return "NOT_FOUND"
     if status == 409:
@@ -193,6 +196,31 @@ class ValidationError(SatoshiFlowApiError):
         )
 
 
+class PaymentRequiredError(SatoshiFlowApiError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int = 402,
+        code: str | None = None,
+        body: Any = None,
+        request_id: str | None = None,
+        details: Mapping[str, Any] | None = None,
+        cause: BaseException | None = None,
+        www_authenticate: str | None = None,
+    ) -> None:
+        super().__init__(
+            message,
+            status=status or 402,
+            code=code if code is not None else "PAYMENT_REQUIRED",
+            body=body,
+            request_id=request_id,
+            details=details,
+            cause=cause,
+        )
+        self.www_authenticate = www_authenticate
+
+
 class NetworkError(SatoshiFlowApiError):
     def __init__(self, message: str, cause: BaseException | None = None) -> None:
         super().__init__(message, status=0, code="NETWORK", cause=cause)
@@ -218,6 +246,7 @@ SatoshiFlowNotFoundError = NotFoundError
 SatoshiFlowConflictError = ConflictError
 SatoshiFlowRateLimitError = RateLimitError
 SatoshiFlowValidationError = ValidationError
+SatoshiFlowPaymentRequiredError = PaymentRequiredError
 SatoshiFlowNetworkError = NetworkError
 SatoshiFlowWebhookSignatureError = WebhookSignatureError
 
@@ -299,6 +328,13 @@ def error_from_http_response(
 
     if status in (401, 403):
         return AuthError(message, **kwargs)
+    if status == 402 or code == "PAYMENT_REQUIRED":
+        www_authenticate = _header_get(headers, "www-authenticate")
+        return PaymentRequiredError(
+            message,
+            www_authenticate=www_authenticate,
+            **kwargs,
+        )
     if status == 404:
         return NotFoundError(message, **kwargs)
     if status == 409 or code in ("IDEMPOTENCY_CONFLICT", "INVALID_STATE_TRANSITION"):

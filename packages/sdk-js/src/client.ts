@@ -3,6 +3,7 @@ import { HttpClient } from './http.js';
 import { CheckoutResource } from './resources/checkout.js';
 import { FeeObligationsResource } from './resources/fee-obligations.js';
 import { LedgerResource } from './resources/ledger.js';
+import { MicrocreditsResource } from './resources/microcredits.js';
 import { PaymentsResource } from './resources/payments.js';
 import { ReconciliationResource } from './resources/reconciliation.js';
 import { WebhooksResource } from './resources/webhooks.js';
@@ -15,13 +16,19 @@ import {
 import type {
   BitcoinPayToManyResponse,
   CancelPaymentResult,
+  CreateMicroCreditAccountInput,
+  CreateMicroCreditTopupInput,
   CreatePaymentInput,
   CreateReconciliationRunInput,
   CreateWebhookEndpointInput,
+  DebitMicroCreditInput,
   FeeObligation,
   LightningPaymentDetails,
   ListLedgerEntriesResult,
   ListPaymentsResult,
+  MicroCreditAccount,
+  MicroCreditDebitResult,
+  MicroCreditTopupResult,
   PaymentResponse,
   PaymentStatus,
   PublicCheckoutView,
@@ -67,6 +74,7 @@ export class SatoshiFlowClient {
   readonly checkout: CheckoutResource;
   readonly webhooks: WebhooksResource;
   readonly feeObligations: FeeObligationsResource;
+  readonly microcredits: MicrocreditsResource;
   readonly ledger: LedgerResource;
   readonly reconciliation: ReconciliationResource;
 
@@ -93,6 +101,7 @@ export class SatoshiFlowClient {
     this.checkout = new CheckoutResource(this.http, baseUrl, options.fetchImpl ?? fetch);
     this.webhooks = new WebhooksResource(this.http);
     this.feeObligations = new FeeObligationsResource(this.http);
+    this.microcredits = new MicrocreditsResource(this.http);
     this.ledger = new LedgerResource(this.http);
     this.reconciliation = new ReconciliationResource(this.http);
   }
@@ -164,6 +173,25 @@ export class SatoshiFlowClient {
     input?: SettleFeeObligationInput,
   ): Promise<SettleFeeObligationResult> {
     return this.feeObligations.createSettleInvoice(id, input);
+  }
+
+  createMicroCreditAccount(input: CreateMicroCreditAccountInput): Promise<MicroCreditAccount> {
+    return this.microcredits.createAccount(input);
+  }
+
+  getMicroCreditAccount(id: string): Promise<MicroCreditAccount> {
+    return this.microcredits.getAccount(id);
+  }
+
+  createMicroCreditTopup(
+    id: string,
+    input: CreateMicroCreditTopupInput,
+  ): Promise<MicroCreditTopupResult> {
+    return this.microcredits.createTopup(id, input);
+  }
+
+  debitMicroCredit(id: string, input: DebitMicroCreditInput): Promise<MicroCreditDebitResult> {
+    return this.microcredits.debit(id, input);
   }
 
   listWebhookDeliveries(): Promise<{ data: WebhookDelivery[] }> {

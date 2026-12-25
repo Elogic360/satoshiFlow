@@ -294,6 +294,61 @@ export interface ListLedgerEntriesResult {
   next_cursor: string | null;
 }
 
+export interface CreateMicroCreditAccountInput {
+  customerRef: string;
+}
+
+export interface CreateMicroCreditTopupInput {
+  amountSats: string;
+  memo?: string;
+  idempotencyKey?: string;
+}
+
+export interface DebitMicroCreditInput {
+  amountMsats: string;
+  memo?: string;
+  paymentIntentId?: string;
+  idempotencyKey?: string;
+}
+
+export interface MicroCreditLedgerEntry {
+  id: string;
+  direction: 'CREDIT' | 'DEBIT';
+  amount_msats: string;
+  idempotency_key: string;
+  payment_intent_id: string | null;
+  memo: string | null;
+  created_at: string;
+}
+
+export interface MicroCreditAccount {
+  id: string;
+  customer_ref: string;
+  balance_msats: string;
+  balance_sats: string;
+  remainder_msats: string;
+  total_credited_msats: string;
+  total_debited_msats: string;
+  created_at: string;
+  updated_at: string;
+  recent_entries?: MicroCreditLedgerEntry[];
+}
+
+export interface MicroCreditTopupResult {
+  account_id: string;
+  payment: PaymentResponse;
+  amount_sats: string;
+  amount_msats: string;
+  credited: false;
+  message: string;
+}
+
+export interface MicroCreditDebitResult {
+  account: MicroCreditAccount;
+  entry: MicroCreditLedgerEntry;
+  replay: boolean;
+}
+
 export interface CreateReconciliationRunInput {
   merchantId?: string;
   paymentIds?: string[];

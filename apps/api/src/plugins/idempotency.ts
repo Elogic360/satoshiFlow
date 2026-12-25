@@ -41,7 +41,7 @@ const idempotencyPluginImpl: FastifyPluginAsync<IdempotencyPluginOptions> = asyn
     if (!merchantId) {
       return;
     }
-    const scope = `merchant:${merchantId}:payments`;
+    const scope = idempotencyScope(merchantId, request);
     const existing = await options.store.getIdempotency(scope, key);
     if (!existing) {
       return;
@@ -81,7 +81,7 @@ const idempotencyPluginImpl: FastifyPluginAsync<IdempotencyPluginOptions> = asyn
       return payload;
     }
 
-    const scope = `merchant:${request.auth.merchantId}:payments`;
+    const scope = idempotencyScope(request.auth.merchantId, request);
     const body =
       typeof payload === 'string'
         ? JSON.parse(payload)
@@ -101,6 +101,14 @@ const idempotencyPluginImpl: FastifyPluginAsync<IdempotencyPluginOptions> = asyn
   });
 };
 
+function idempotencyScope(merchantId: string, request: FastifyRequest): string {
+  const path = request.url.split('?')[0] ?? '';
+  if (path.includes('/microcredits/')) {
+    return `merchant:${merchantId}:microcredits`;
+  }
+  return `merchant:${merchantId}:payments`;
+}
+
 export const idempotencyPlugin = fp(idempotencyPluginImpl, {
   name: 'satoshiflow-idempotency',
   dependencies: ['satoshiflow-auth'],
@@ -111,7 +119,11 @@ function isIdempotentRoute(request: FastifyRequest): boolean {
     return false;
   }
   const path = request.url.split('?')[0] ?? '';
-  return path === '/v1/payments';
+  if (path === '/v1/payments') {
+    return true;
+  }
+  // /v1/microcredits/accounts/:id/topup|debit
+  return /^\/v1\/microcredits\/accounts\/[^/]+\/(topup|debit)$/.test(path);
 }
 
 export async function maybeReplayIdempotent(
