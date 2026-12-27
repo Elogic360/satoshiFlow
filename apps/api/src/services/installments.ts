@@ -11,10 +11,12 @@ import type {
   RecordInstallmentSettlementRequest,
 } from '@satoshiflow/validation';
 import type {
+  ApiKeyAttributionFields,
   AppStore,
   InstallmentPaymentRecord,
   InstallmentPlanRecord,
 } from '../store/types.js';
+import { attributionFromRecord, UNATTRIBUTED_API_KEY } from '../lib/api-key-attribution.js';
 import type { ExchangeRateService } from './exchange-rate.js';
 import type { OutboxWriter } from './outbox-writer.js';
 import type { PaymentService } from './payments.js';
@@ -67,6 +69,7 @@ export class InstallmentService {
     merchantId: string,
     input: CreateInstallmentPlanRequest,
     idempotencyKey: string,
+    attribution: ApiKeyAttributionFields = UNATTRIBUTED_API_KEY,
   ): Promise<InstallmentPlanResponse> {
     const existing = await this.store.getInstallmentPlanByIdempotency(
       merchantId,
@@ -114,6 +117,9 @@ export class InstallmentService {
       version: 0,
       idempotencyKey,
       metadata: input.metadata ?? null,
+      apiKeyId: attribution.apiKeyId,
+      apiKeyLabel: attribution.apiKeyLabel,
+      apiKeyBusinessName: attribution.apiKeyBusinessName,
     });
 
     const response = toPlanResponse(record);
@@ -142,11 +148,12 @@ export class InstallmentService {
   async list(
     merchantId: string,
     status?: InstallmentPlanStatus,
+    apiKeyId?: string,
   ): Promise<InstallmentPlanResponse[]> {
-    const plans = await this.store.listInstallmentPlans(
-      merchantId,
-      status ? { status } : undefined,
-    );
+    const plans = await this.store.listInstallmentPlans(merchantId, {
+      ...(status ? { status } : {}),
+      ...(apiKeyId ? { apiKeyId } : {}),
+    });
     return plans.map((p) => toPlanResponse(p));
   }
 
@@ -158,6 +165,7 @@ export class InstallmentService {
     planId: string,
     input: CreateInstallmentPaymentRequest,
     idempotencyKey: string,
+    attribution?: ApiKeyAttributionFields,
   ): Promise<{
     plan: InstallmentPlanResponse;
     installment_payment: InstallmentPaymentResponse;
@@ -223,6 +231,7 @@ export class InstallmentService {
         },
       },
       idempotencyKey,
+      attribution ?? attributionFromRecord(plan),
     );
 
     const installmentPayment = await this.store.createInstallmentPayment({

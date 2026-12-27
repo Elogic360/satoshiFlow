@@ -14,7 +14,9 @@ import {
   resolveRequestId,
 } from '@satoshiflow/observability';
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
+  apiKeyIdQuerySchema,
   createApiKeyRequestSchema,
   createBillingPlanSchema,
   createInstallmentPaymentSchema,
@@ -28,8 +30,11 @@ import {
   debitMicroCreditRequestSchema,
   inviteUserRequestSchema,
   lightningWalletConfigSchema,
+  listFeeObligationsQuerySchema,
+  listInstallmentPlansQuerySchema,
   listLedgerEntriesQuerySchema,
   listPaymentsQuerySchema,
+  listSubscriptionsQuerySchema,
   loginRequestSchema,
   onchainWalletConfigSchema,
   recordInstallmentSettlementSchema,
@@ -70,6 +75,8 @@ import { PaymentRouter } from './services/payment-router.js';
 import { CheckoutEventBus } from './services/event-bus.js';
 import { OutboxWriter } from './services/outbox-writer.js';
 import { ReconciliationEngine } from './services/reconciliation-engine.js';
+import { ReconciliationByApiKeyService } from './services/reconciliation-by-api-key.js';
+import { resolveApiKeyAttribution } from './lib/api-key-attribution.js';
 import { registerCheckoutRoutes } from './routes/checkout-events.js';
 import { MemoryStore } from './store/memory-store.js';
 import { createLiveProbes, type LiveProbeHandles } from './readiness-probes.js';
@@ -81,7 +88,7 @@ import {
   BitcoinRpcClient,
   type LightningNodeClient,
 } from '@satoshiflow/blockchain';
-import { readFileSync } from 'node:fs';
+import { readOptionalTlsCertPem } from './lib/lnd-tls.js';
 import { z } from 'zod';
 
 export interface BuildAppOptions {
@@ -120,6 +127,7 @@ export interface AppServices {
   outboxWriter: OutboxWriter;
   eventBus: CheckoutEventBus;
   reconciliation: ReconciliationEngine;
+  reconciliationByApiKey: ReconciliationByApiKeyService;
   rates: ExchangeRateService;
   config: AppConfig;
 }
@@ -192,12 +200,15 @@ export async function buildApp(
     options.lightningFeeNode !== undefined
       ? options.lightningFeeNode
       : resolveFeeNodeFromEnv(config);
+  const merchantTlsCertPem = readOptionalTlsCertPem(config.env.LND_TLS_CERT_PATH);
   const lightningRail = new LightningRailService(store, {
     feeNode,
     encryptionKey,
     invoiceExpirySeconds: 3600,
     watchQueue: options.lightningWatchQueue ?? null,
     labMerchantNode: options.lightningMerchantNode ?? null,
+    ...(merchantTlsCertPem !== undefined ? { tlsCertPem: merchantTlsCertPem } : {}),
+    rejectUnauthorized: config.env.LND_TLS_REJECT_UNAUTHORIZED,
   });
 
   const payments = new PaymentService(
@@ -225,6 +236,7 @@ export async function buildApp(
   const eventBus = options.eventBus ?? new CheckoutEventBus();
   await eventBus.connect();
   const paymentRouter = new PaymentRouter(store, payments, eventBus, outboxWriter);
+  const reconciliationByApiKey = new ReconciliationByApiKeyService(store);
   const reconciliation = new ReconciliationEngine({
     store,
     bitcoinRpc,
@@ -491,6 +503,8 @@ export async function buildApp(
     const { record, secret } = await apiKeys.create(request.auth!.merchantId, {
       scopes: body.scopes,
       isLive: body.isLive,
+      label: body.label ?? null,
+      businessName: body.businessName ?? null,
       ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
     });
     return reply.status(201).send({ ...toPublicApiKey(record), secret });
@@ -619,10 +633,16 @@ export async function buildApp(
         }
         return { statusCode: existing.statusCode, body: existing.responseJson };
       }
+      const attribution = await resolveApiKeyAttribution(
+        store,
+        request.auth!,
+        body.apiKeyId,
+      );
       const payment = await paymentRouter.createPayment(
         merchantId,
         body,
         request.idempotencyKey!,
+        attribution,
       );
       await store.putIdempotency({
         scope,
@@ -652,6 +672,7 @@ export async function buildApp(
       ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
       limit: query.limit,
       ...(query.status !== undefined ? { status: query.status } : {}),
+      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
     });
   });
 
@@ -743,7 +764,10 @@ export async function buildApp(
   app.get('/v1/fee-obligations', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
-    const obligations = await store.listFeeObligations(request.auth!.merchantId);
+    const query = listFeeObligationsQuerySchema.parse(request.query);
+    const obligations = await store.listFeeObligations(request.auth!.merchantId, {
+      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
+    });
     return {
       data: obligations.map((o) => ({
         id: o.id,
@@ -754,6 +778,7 @@ export async function buildApp(
         due_at: o.dueAt?.toISOString() ?? null,
         paid_at: o.paidAt?.toISOString() ?? null,
         created_at: o.createdAt.toISOString(),
+        api_key_id: o.apiKeyId,
       })),
     };
   });
@@ -803,8 +828,28 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request, reply) => {
     const body = createMicroCreditAccountRequestSchema.parse(request.body);
-    const account = await microcredits.createOrGetAccount(request.auth!.merchantId, body);
+    const attribution = await resolveApiKeyAttribution(
+      store,
+      request.auth!,
+      body.apiKeyId,
+    );
+    const account = await microcredits.createOrGetAccount(
+      request.auth!.merchantId,
+      body,
+      attribution,
+    );
     return reply.status(201).send(account);
+  });
+
+  app.get('/v1/microcredits/accounts', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const query = apiKeyIdQuerySchema.parse(request.query);
+    const data = await microcredits.listAccounts(
+      request.auth!.merchantId,
+      query.apiKeyId ? { apiKeyId: query.apiKeyId } : undefined,
+    );
+    return { data };
   });
 
   app.get('/v1/microcredits/accounts/:id', {
@@ -822,11 +867,13 @@ export async function buildApp(
     }
     const { id } = request.params as { id: string };
     const body = createMicroCreditTopupRequestSchema.parse(request.body);
+    const attribution = await resolveApiKeyAttribution(store, request.auth!);
     const result = await microcredits.createTopup(
       request.auth!.merchantId,
       id,
       body,
       request.idempotencyKey!,
+      attribution,
     );
     return reply.status(201).send(result);
   });
@@ -903,6 +950,13 @@ export async function buildApp(
     return reply.status(201).send(mandate);
   });
 
+  app.get('/v1/mandates', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const data = await mandates.list(request.auth!.merchantId);
+    return { data };
+  });
+
   app.get('/v1/mandates/:id', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
@@ -936,24 +990,23 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request, reply) => {
     const body = createSubscriptionSchema.parse(request.body);
-    const sub = await subscriptions.create(request.auth!.merchantId, body);
+    const attribution = await resolveApiKeyAttribution(
+      store,
+      request.auth!,
+      body.apiKeyId,
+    );
+    const sub = await subscriptions.create(request.auth!.merchantId, body, attribution);
     return reply.status(201).send(sub);
   });
 
   app.get('/v1/subscriptions', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
-    const query = request.query as { status?: string };
+    const query = listSubscriptionsQuerySchema.parse(request.query);
     const data = await subscriptions.list(
       request.auth!.merchantId,
-      query.status as
-        | 'ACTIVE'
-        | 'TRIALING'
-        | 'PAST_DUE'
-        | 'PAUSED'
-        | 'CANCELLED'
-        | 'EXPIRED'
-        | undefined,
+      query.status,
+      query.apiKeyId,
     );
     return { data };
   });
@@ -994,11 +1047,13 @@ export async function buildApp(
     }
     const { id } = request.params as { id: string };
     const body = renewSubscriptionSchema.parse(request.body ?? {});
+    const attribution = await resolveApiKeyAttribution(store, request.auth!);
     const result = await subscriptions.renew(
       request.auth!.merchantId,
       id,
       body,
       request.idempotencyKey ?? `renew-${id}-${Date.now()}`,
+      attribution,
     );
     return reply.status(body.preview ? 200 : 201).send(result);
   });
@@ -1011,27 +1066,53 @@ export async function buildApp(
       return;
     }
     const body = createInstallmentPlanSchema.parse(request.body);
-    const plan = await installments.create(
-      request.auth!.merchantId,
-      body,
-      request.idempotencyKey!,
-    );
-    return reply.status(201).send(plan);
+    const merchantId = request.auth!.merchantId;
+    const scope = `merchant:${merchantId}:installment-plans`;
+    const lockKey = `${scope}:${request.idempotencyKey!}`;
+    const outcome = await store.runExclusive(lockKey, async () => {
+      const existing = await store.getIdempotency(scope, request.idempotencyKey!);
+      if (existing) {
+        if (existing.requestHash !== request.idempotencyRequestHash) {
+          throw new SatoshiFlowError({
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'Idempotency-Key reused with a different request payload',
+            statusCode: 409,
+          });
+        }
+        return { statusCode: existing.statusCode, body: existing.responseJson };
+      }
+      const attribution = await resolveApiKeyAttribution(
+        store,
+        request.auth!,
+        body.apiKeyId,
+      );
+      const plan = await installments.create(
+        merchantId,
+        body,
+        request.idempotencyKey!,
+        attribution,
+      );
+      await store.putIdempotency({
+        scope,
+        key: request.idempotencyKey!,
+        requestHash: request.idempotencyRequestHash!,
+        responseJson: plan,
+        statusCode: 201,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      });
+      return { statusCode: 201, body: plan };
+    });
+    return reply.status(outcome.statusCode).send(outcome.body);
   });
 
   app.get('/v1/installment-plans', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
-    const query = request.query as { status?: string };
+    const query = listInstallmentPlansQuerySchema.parse(request.query);
     const data = await installments.list(
       request.auth!.merchantId,
-      query.status as
-        | 'OPEN'
-        | 'PARTIALLY_PAID'
-        | 'COMPLETED'
-        | 'EXPIRED'
-        | 'CANCELLED'
-        | undefined,
+      query.status,
+      query.apiKeyId,
     );
     return { data };
   });
@@ -1051,13 +1132,40 @@ export async function buildApp(
     }
     const { id } = request.params as { id: string };
     const body = createInstallmentPaymentSchema.parse(request.body);
-    const result = await installments.createPartialPayment(
-      request.auth!.merchantId,
-      id,
-      body,
-      request.idempotencyKey!,
-    );
-    return reply.status(201).send(result);
+    const merchantId = request.auth!.merchantId;
+    const scope = `merchant:${merchantId}:installment-payments`;
+    const lockKey = `${scope}:${request.idempotencyKey!}`;
+    const outcome = await store.runExclusive(lockKey, async () => {
+      const existing = await store.getIdempotency(scope, request.idempotencyKey!);
+      if (existing) {
+        if (existing.requestHash !== request.idempotencyRequestHash) {
+          throw new SatoshiFlowError({
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'Idempotency-Key reused with a different request payload',
+            statusCode: 409,
+          });
+        }
+        return { statusCode: existing.statusCode, body: existing.responseJson };
+      }
+      const attribution = await resolveApiKeyAttribution(store, request.auth!);
+      const result = await installments.createPartialPayment(
+        merchantId,
+        id,
+        body,
+        request.idempotencyKey!,
+        attribution,
+      );
+      await store.putIdempotency({
+        scope,
+        key: request.idempotencyKey!,
+        requestHash: request.idempotencyRequestHash!,
+        responseJson: result,
+        statusCode: 201,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      });
+      return { statusCode: 201, body: result };
+    });
+    return reply.status(outcome.statusCode).send(outcome.body);
   });
 
   app.post('/v1/installment-plans/:id/settle', {
@@ -1090,6 +1198,7 @@ export async function buildApp(
     const page = await store.listLedgerEntries(request.auth!.merchantId, {
       ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
       limit: query.limit,
+      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
     });
     return {
       data: page.items.map((entry) => ({
@@ -1097,6 +1206,7 @@ export async function buildApp(
         journal_code: entry.journalCode,
         payment_intent_id: entry.paymentIntentId,
         description: entry.description,
+        api_key_id: entry.apiKeyId,
         created_at: entry.createdAt.toISOString(),
         lines: entry.lines.map((line) => ({
           account_code: line.accountCode,
@@ -1206,6 +1316,38 @@ export async function buildApp(
     return reply.status(201).send(reconciliationPublic(result.run, result.discrepancies));
   });
 
+  app.get('/v1/reconciliation/runs', {
+    preHandler: [app.authenticate, app.requireScope('ledger:read')],
+  }, async (request) => {
+    assertFinanceRole(request.auth?.role);
+    const query = apiKeyIdQuerySchema.parse(request.query);
+    const runs = await store.listReconciliationRuns(request.auth!.merchantId);
+    const filtered = query.apiKeyId
+      ? runs.filter((run) => {
+          const summary = run.summary as { apiKeyId?: string | null } | null;
+          return summary?.apiKeyId === query.apiKeyId;
+        })
+      : runs;
+    const data = await Promise.all(
+      filtered.map(async (run) => {
+        const discrepancies = await store.listReconciliationDiscrepancies(run.id);
+        return reconciliationPublic(run, discrepancies);
+      }),
+    );
+    return { data };
+  });
+
+  app.get('/v1/reconciliation/by-api-key', {
+    preHandler: [app.authenticate, app.requireScope('ledger:read')],
+  }, async (request) => {
+    assertFinanceRole(request.auth?.role);
+    const query = apiKeyIdQuerySchema.parse(request.query);
+    return reconciliationByApiKey.summarize(
+      request.auth!.merchantId,
+      query.apiKeyId,
+    );
+  });
+
   app.get('/v1/reconciliation/runs/:id', {
     preHandler: [app.authenticate, app.requireScope('ledger:read')],
   }, async (request) => {
@@ -1246,6 +1388,7 @@ export async function buildApp(
     outboxWriter,
     eventBus,
     reconciliation,
+    reconciliationByApiKey,
     rates,
     config,
   };
@@ -1325,14 +1468,7 @@ function resolveFeeNodeFromEnv(config: AppConfig): LightningNodeClient | null {
     return null;
   }
 
-  let tlsCertPem: string | undefined;
-  if (config.env.LND_TLS_CERT_PATH) {
-    try {
-      tlsCertPem = readFileSync(config.env.LND_TLS_CERT_PATH, 'utf8');
-    } catch {
-      tlsCertPem = undefined;
-    }
-  }
+  const tlsCertPem = readOptionalTlsCertPem(config.env.LND_TLS_CERT_PATH);
 
   return buildLndNodeClient({
     endpoint: restUrl,

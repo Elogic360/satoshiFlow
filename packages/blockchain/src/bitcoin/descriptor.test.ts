@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  computeDescriptorChecksum,
   containsPrivateKeyMaterial,
   descriptorAtIndex,
   deriveWatchOnlyAddress,
@@ -55,6 +56,24 @@ describe('watch-only descriptor validation', () => {
     expect(stripDescriptorChecksum(withCs)).toBe(bare);
   });
 
+  it('matches BIP-380 vector raw(deadbeef)#89f8spxm', () => {
+    expect(computeDescriptorChecksum('raw(deadbeef)')).toBe('89f8spxm');
+    expect(withDescriptorChecksum('raw(deadbeef)')).toBe('raw(deadbeef)#89f8spxm');
+    expect(stripDescriptorChecksum('raw(deadbeef)#89f8spxm')).toBe('raw(deadbeef)');
+  });
+
+  it('rejects invalid descriptor checksums', () => {
+    expect(() => stripDescriptorChecksum('raw(deadbeef)#00000000')).toThrow(
+      DescriptorValidationError,
+    );
+    try {
+      stripDescriptorChecksum('raw(deadbeef)#00000000');
+    } catch (error) {
+      expect(error).toBeInstanceOf(DescriptorValidationError);
+      expect((error as DescriptorValidationError).code).toBe('INVALID_CHECKSUM');
+    }
+  });
+
   it('builds concrete descriptor at derivation index', () => {
     const ranged = withDescriptorChecksum('wpkh(tpubD6NzVbkrYhZ4X/0/*)');
     const concrete = descriptorAtIndex(ranged, 7);
@@ -86,7 +105,8 @@ describe('deriveWatchOnlyAddress', () => {
 
     const result = await deriveWatchOnlyAddress({
       rpc,
-      descriptor: 'wpkh(tpubTEST/0/*)#abcdefgh',
+      // Omit checksum — normalize recomputes BIP-380; Core mock may return a placeholder.
+      descriptor: 'wpkh(tpubTEST/0/*)',
       allocateIndex,
     });
 

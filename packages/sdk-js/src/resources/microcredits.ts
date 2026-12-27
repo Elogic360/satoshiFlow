@@ -28,6 +28,18 @@ export class MicrocreditsResource {
     });
   }
 
+  async listAccounts(options?: { apiKeyId?: string }): Promise<{ data: MicroCreditAccount[] }> {
+    const params = new URLSearchParams();
+    if (options?.apiKeyId) {
+      params.set('apiKeyId', options.apiKeyId);
+    }
+    const qs = params.toString();
+    return this.http.request<{ data: MicroCreditAccount[] }>({
+      method: 'GET',
+      path: `/v1/microcredits/accounts${qs ? `?${qs}` : ''}`,
+    });
+  }
+
   async createTopup(
     id: string,
     input: CreateMicroCreditTopupInput,

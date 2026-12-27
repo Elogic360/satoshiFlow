@@ -31,6 +31,10 @@ export interface LightningRailConfig {
    * Production always uses encrypted merchant credentials from wallet config.
    */
   labMerchantNode?: LightningNodeClient | null;
+  /** Optional PEM CA for merchant LND TLS (regtest self-signed certs). */
+  tlsCertPem?: string;
+  /** TLS verification flag; keep true when a CA PEM is provided. */
+  rejectUnauthorized?: boolean;
 }
 
 export interface LightningWatchJobPayload {
@@ -77,6 +81,9 @@ export class LightningRailService {
           reason: 'LIGHTNING_MERCHANT_PAID_PERIODIC',
           dueAt: null,
           paidAt: null,
+          apiKeyId: input.payment.apiKeyId,
+          apiKeyLabel: input.payment.apiKeyLabel,
+          apiKeyBusinessName: input.payment.apiKeyBusinessName,
         });
         feeObligationId = obligation.id;
         metrics.recordFeeObligation('accrued');
@@ -141,7 +148,7 @@ export class LightningRailService {
           feePaymentHash: orchestrated.feeInvoice?.paymentHash ?? null,
         },
         {
-          jobId: `ln:${orchestrated.merchantInvoice.paymentHash}`,
+          jobId: `ln-${orchestrated.merchantInvoice.paymentHash}`,
           repeat: { every: 3_000 },
           removeOnComplete: true,
           removeOnFail: 100,
@@ -312,12 +319,16 @@ export class LightningRailService {
           : ['invoices:read', 'invoices:write', 'info:read', 'offchain:read'],
     });
 
+    const rejectUnauthorized = this.config.rejectUnauthorized ?? true;
+    const tlsCertPem = this.config.tlsCertPem;
+
     if (implementation === 'CLN') {
       return new ClnClient({
         implementation: 'CLN',
         endpoint: wallet.lightningEndpoint,
         credential,
-        rejectUnauthorized: true,
+        ...(tlsCertPem !== undefined ? { tlsCertPem } : {}),
+        rejectUnauthorized,
         declaredPermissions: ['getinfo', 'invoice', 'listinvoices', 'decode'],
       });
     }
@@ -326,7 +337,8 @@ export class LightningRailService {
       implementation: 'LND',
       endpoint: wallet.lightningEndpoint,
       credential,
-      rejectUnauthorized: true,
+      ...(tlsCertPem !== undefined ? { tlsCertPem } : {}),
+      rejectUnauthorized,
       declaredPermissions: [
         'invoices:read',
         'invoices:write',

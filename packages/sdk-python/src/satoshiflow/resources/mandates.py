@@ -26,6 +26,9 @@ class MandatesResource:
             idempotent=False,
         )
 
+    def list(self) -> Any:
+        return self._http.request(method="GET", path="/v1/mandates")
+
     def get(self, id: str) -> Any:
         return self._http.request(
             method="GET",

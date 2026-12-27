@@ -44,12 +44,21 @@ export interface ApiKeyRecord {
   keyHash: string;
   /** Short lookup prefix including env marker, e.g. sf_test_ab12 */
   prefix: string;
+  /** Display label (from create `name` or `label`). */
+  label: string | null;
+  businessName: string | null;
   scopes: ApiKeyScope[];
   isLive: boolean;
   revokedAt: Date | null;
   lastUsedAt: Date | null;
   expiresAt: Date | null;
   createdAt: Date;
+}
+
+export interface ApiKeyAttributionFields {
+  apiKeyId: string | null;
+  apiKeyLabel: string | null;
+  apiKeyBusinessName: string | null;
 }
 
 export interface WalletConfigRecord {
@@ -108,6 +117,9 @@ export interface PaymentIntentRecord {
   lightningFeePaymentHash: string | null;
   lightningMerchantNodePubkey: string | null;
   lightningFeeNodePubkey: string | null;
+  apiKeyId: string | null;
+  apiKeyLabel: string | null;
+  apiKeyBusinessName: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -147,6 +159,9 @@ export interface FeeObligationRecord {
   paidAt: Date | null;
   /** Lightning payment hash of the fee-obligation settlement invoice, when issued. */
   settlementPaymentHash: string | null;
+  apiKeyId: string | null;
+  apiKeyLabel: string | null;
+  apiKeyBusinessName: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -158,6 +173,9 @@ export interface MicroCreditAccountRecord {
   balanceMsats: bigint;
   totalCreditedMsats: bigint;
   totalDebitedMsats: bigint;
+  apiKeyId: string | null;
+  apiKeyLabel: string | null;
+  apiKeyBusinessName: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -233,6 +251,9 @@ export interface SubscriptionRecord {
   graceEndsAt: Date | null;
   cancelledAt: Date | null;
   metadata: Record<string, unknown> | null;
+  apiKeyId: string | null;
+  apiKeyLabel: string | null;
+  apiKeyBusinessName: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -272,6 +293,9 @@ export interface InstallmentPlanRecord {
   version: number;
   idempotencyKey: string;
   metadata: Record<string, unknown> | null;
+  apiKeyId: string | null;
+  apiKeyLabel: string | null;
+  apiKeyBusinessName: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -385,6 +409,9 @@ export interface LedgerJournalRecord {
   paymentIntentId: string | null;
   journalCode: string;
   description: string | null;
+  apiKeyId: string | null;
+  apiKeyLabel: string | null;
+  apiKeyBusinessName: string | null;
   createdAt: Date;
   lines: Array<{
     accountCode: string;
@@ -414,11 +441,14 @@ export interface AppStore {
     role: MerchantUserRole;
   }): Promise<MerchantUserRecord>;
 
-  createApiKey(record: Omit<ApiKeyRecord, 'id' | 'createdAt' | 'lastUsedAt' | 'revokedAt'> & {
+  createApiKey(record: Omit<ApiKeyRecord, 'id' | 'createdAt' | 'lastUsedAt' | 'revokedAt' | 'label' | 'businessName'> & {
     id?: string;
+    label?: string | null;
+    businessName?: string | null;
   }): Promise<ApiKeyRecord>;
   listApiKeys(merchantId: string): Promise<ApiKeyRecord[]>;
   findApiKeyByPrefix(prefix: string): Promise<ApiKeyRecord | null>;
+  findApiKeyById(merchantId: string, apiKeyId: string): Promise<ApiKeyRecord | null>;
   revokeApiKey(merchantId: string, apiKeyId: string): Promise<ApiKeyRecord | null>;
   touchApiKey(apiKeyId: string): Promise<void>;
 
@@ -431,9 +461,21 @@ export interface AppStore {
   allocateDerivationIndex(merchantId: string): Promise<number>;
 
   createPayment(
-    record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt' | 'feeMsats' | 'requiredConfirmations'> & {
+    record: Omit<
+      PaymentIntentRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'requiredConfirmations'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
       feeMsats?: bigint | null;
       requiredConfirmations?: number;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
     },
   ): Promise<PaymentIntentRecord>;
   getPayment(merchantId: string, paymentId: string): Promise<PaymentIntentRecord | null>;
@@ -444,7 +486,7 @@ export interface AppStore {
   ): Promise<PaymentIntentRecord | null>;
   listPayments(
     merchantId: string,
-    options: { cursor?: string; limit: number; status?: PaymentStatus },
+    options: { cursor?: string; limit: number; status?: PaymentStatus; apiKeyId?: string },
   ): Promise<{ items: PaymentIntentRecord[]; nextCursor: string | null }>;
   updatePaymentStatus(
     merchantId: string,
@@ -462,15 +504,27 @@ export interface AppStore {
   createFeeObligation(
     record: Omit<
       FeeObligationRecord,
-      'createdAt' | 'updatedAt' | 'feeMsats' | 'settlementPaymentHash'
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'settlementPaymentHash'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
     > & {
       feeMsats?: bigint | null;
       settlementPaymentHash?: string | null;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
     },
   ): Promise<FeeObligationRecord>;
   getFeeObligation(merchantId: string, id: string): Promise<FeeObligationRecord | null>;
   getFeeObligationById(id: string): Promise<FeeObligationRecord | null>;
-  listFeeObligations(merchantId: string): Promise<FeeObligationRecord[]>;
+  listFeeObligations(
+    merchantId: string,
+    options?: { apiKeyId?: string },
+  ): Promise<FeeObligationRecord[]>;
   updateFeeObligation(
     id: string,
     patch: Partial<Omit<FeeObligationRecord, 'id' | 'merchantId' | 'createdAt' | 'updatedAt'>>,
@@ -479,11 +533,18 @@ export interface AppStore {
   upsertMicroCreditAccount(input: {
     merchantId: string;
     customerRef: string;
+    apiKeyId?: string | null;
+    apiKeyLabel?: string | null;
+    apiKeyBusinessName?: string | null;
   }): Promise<MicroCreditAccountRecord>;
   getMicroCreditAccount(
     merchantId: string,
     accountId: string,
   ): Promise<MicroCreditAccountRecord | null>;
+  listMicroCreditAccounts(
+    merchantId: string,
+    options?: { apiKeyId?: string },
+  ): Promise<MicroCreditAccountRecord[]>;
   listMicroCreditEntries(
     accountId: string,
     limit?: number,
@@ -585,10 +646,20 @@ export interface AppStore {
 
   listLedgerEntries(
     merchantId: string,
-    options: { cursor?: string; limit: number },
+    options: { cursor?: string; limit: number; apiKeyId?: string },
   ): Promise<{ items: LedgerJournalRecord[]; nextCursor: string | null }>;
   listLedgerEntriesForPayment(paymentIntentId: string): Promise<LedgerJournalRecord[]>;
-  appendLedgerJournal(record: Omit<LedgerJournalRecord, 'id' | 'createdAt'> & { id?: string }): Promise<LedgerJournalRecord>;
+  appendLedgerJournal(
+    record: Omit<
+      LedgerJournalRecord,
+      'id' | 'createdAt' | 'apiKeyId' | 'apiKeyLabel' | 'apiKeyBusinessName'
+    > & {
+      id?: string;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
+  ): Promise<LedgerJournalRecord>;
 
   /** Payments with expiresAt <= now still in open statuses. */
   listExpirablePayments(now: Date): Promise<PaymentIntentRecord[]>;
@@ -629,6 +700,7 @@ export interface AppStore {
     >,
   ): Promise<ReconciliationRunRecord | null>;
   getReconciliationRun(id: string): Promise<ReconciliationRunRecord | null>;
+  listReconciliationRuns(merchantId: string): Promise<ReconciliationRunRecord[]>;
   createReconciliationDiscrepancy(
     record: ReconciliationDiscrepancyRecord,
   ): Promise<ReconciliationDiscrepancyRecord>;
@@ -668,13 +740,20 @@ export interface AppStore {
   ): Promise<PaymentMandateRecord | null>;
 
   createSubscription(
-    record: Omit<SubscriptionRecord, 'createdAt' | 'updatedAt'>,
+    record: Omit<
+      SubscriptionRecord,
+      'createdAt' | 'updatedAt' | 'apiKeyId' | 'apiKeyLabel' | 'apiKeyBusinessName'
+    > & {
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
   ): Promise<SubscriptionRecord>;
   getSubscription(merchantId: string, id: string): Promise<SubscriptionRecord | null>;
   getSubscriptionById(id: string): Promise<SubscriptionRecord | null>;
   listSubscriptions(
     merchantId: string,
-    options?: { status?: SubscriptionStatus },
+    options?: { status?: SubscriptionStatus; apiKeyId?: string },
   ): Promise<SubscriptionRecord[]>;
   updateSubscription(
     merchantId: string,
@@ -694,7 +773,14 @@ export interface AppStore {
   listSubscriptionCycles(subscriptionId: string): Promise<SubscriptionCycleRecord[]>;
 
   createInstallmentPlan(
-    record: Omit<InstallmentPlanRecord, 'createdAt' | 'updatedAt'>,
+    record: Omit<
+      InstallmentPlanRecord,
+      'createdAt' | 'updatedAt' | 'apiKeyId' | 'apiKeyLabel' | 'apiKeyBusinessName'
+    > & {
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
   ): Promise<InstallmentPlanRecord>;
   getInstallmentPlan(merchantId: string, id: string): Promise<InstallmentPlanRecord | null>;
   getInstallmentPlanById(id: string): Promise<InstallmentPlanRecord | null>;
@@ -704,7 +790,7 @@ export interface AppStore {
   ): Promise<InstallmentPlanRecord | null>;
   listInstallmentPlans(
     merchantId: string,
-    options?: { status?: InstallmentPlanStatus },
+    options?: { status?: InstallmentPlanStatus; apiKeyId?: string },
   ): Promise<InstallmentPlanRecord[]>;
   updateInstallmentPlan(
     merchantId: string,

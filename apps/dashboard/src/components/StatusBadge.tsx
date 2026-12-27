@@ -10,16 +10,45 @@ const TONE_CLASS: Record<BadgeTone, string> = {
 
 function toneForStatus(status: string): BadgeTone {
   const upper = status.toUpperCase();
-  if (upper === 'PAID' || upper === 'ACCOUNTED' || upper === 'SUCCESS') {
+  if (
+    upper === 'PAID' ||
+    upper === 'ACCOUNTED' ||
+    upper === 'SUCCESS' ||
+    upper === 'ACTIVE' ||
+    upper === 'COMPLETED' ||
+    upper === 'CREDIT' ||
+    upper === 'CLEAN'
+  ) {
     return 'success';
   }
-  if (upper === 'OPEN' || upper === 'INVOICED' || upper === 'OBLIGATION' || upper === 'PENDING') {
+  if (
+    upper === 'OPEN' ||
+    upper === 'INVOICED' ||
+    upper === 'OBLIGATION' ||
+    upper === 'PENDING' ||
+    upper === 'PAST_DUE' ||
+    upper === 'TRIALING'
+  ) {
     return 'warning';
   }
-  if (upper === 'FAILED' || upper === 'EXPIRED' || upper === 'UNDERPAID' || upper === 'DEAD_LETTER') {
+  if (
+    upper === 'FAILED' ||
+    upper === 'EXPIRED' ||
+    upper === 'UNDERPAID' ||
+    upper === 'DEAD_LETTER' ||
+    upper === 'CANCELLED' ||
+    upper === 'REVOKED' ||
+    upper === 'DEBIT' ||
+    upper === 'DISCREPANCIES_FOUND'
+  ) {
     return 'danger';
   }
-  if (upper === 'CONFIRMING' || upper === 'PAYMENT_DETECTED' || upper === 'PARTIALLY_PAID') {
+  if (
+    upper === 'CONFIRMING' ||
+    upper === 'PAYMENT_DETECTED' ||
+    upper === 'PARTIALLY_PAID' ||
+    upper === 'PAUSED'
+  ) {
     return 'info';
   }
   return 'neutral';

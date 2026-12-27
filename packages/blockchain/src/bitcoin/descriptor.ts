@@ -129,14 +129,14 @@ function normalizeKeysInDescriptor(descriptor: string): string {
   );
 }
 
-/** BIP380 polymod checksum (see Bitcoin Core descriptors.md). */
+/** BIP380 polymod checksum (see Bitcoin Core descriptors.md / BIP-380). */
 function descriptorPolymod(values: number[]): bigint {
   const GENERATORS = [
     0xf5dee51989n,
     0xa9fdca3312n,
     0x1bab10e32dn,
     0x3706b1677an,
-    0xa5366e4bf8n,
+    0x644d626ffdn,
   ];
   let chk = 1n;
   for (const v of values) {
@@ -178,6 +178,8 @@ function computeDescriptorChecksumCore(desc: string): string {
     }
     const cls = Math.floor(pos / 32);
     const val = pos % 32;
+    // BIP-380: emit character symbol first, then the group symbol after every 3 chars.
+    symbols.push(val);
     pending = pending * 3 + cls;
     grouped += 1;
     if (grouped === 3) {
@@ -185,7 +187,6 @@ function computeDescriptorChecksumCore(desc: string): string {
       pending = 0;
       grouped = 0;
     }
-    symbols.push(val);
   }
   if (grouped > 0) {
     symbols.push(pending);
@@ -199,20 +200,44 @@ function computeDescriptorChecksumCore(desc: string): string {
   return checksum;
 }
 
-export function stripDescriptorChecksum(descriptor: string): string {
+export function stripDescriptorChecksum(
+  descriptor: string,
+  options?: { verify?: boolean },
+): string {
+  const verify = options?.verify ?? true;
   const hashIdx = descriptor.lastIndexOf('#');
   if (hashIdx === -1) {
     return descriptor;
   }
   const maybeChecksum = descriptor.slice(hashIdx + 1);
   if (/^[a-z0-9]{8}$/i.test(maybeChecksum)) {
-    return descriptor.slice(0, hashIdx);
+    const bare = descriptor.slice(0, hashIdx);
+    if (verify) {
+      const expected = computeDescriptorChecksumCore(bare);
+      if (maybeChecksum.toLowerCase() !== expected) {
+        throw new DescriptorValidationError(
+          'INVALID_CHECKSUM',
+          `Descriptor checksum mismatch: expected #${expected}, got #${maybeChecksum}`,
+        );
+      }
+    }
+    return bare;
   }
   return descriptor;
 }
 
 export function withDescriptorChecksum(descriptor: string): string {
-  const bare = stripDescriptorChecksum(descriptor.trim());
+  const trimmed = descriptor.trim();
+  const hashIdx = trimmed.lastIndexOf('#');
+  if (hashIdx !== -1) {
+    const maybeChecksum = trimmed.slice(hashIdx + 1);
+    if (/^[a-z0-9]{8}$/i.test(maybeChecksum)) {
+      // Validates existing checksum via stripDescriptorChecksum
+      const bare = stripDescriptorChecksum(trimmed, { verify: true });
+      return `${bare}#${computeDescriptorChecksumCore(bare)}`;
+    }
+  }
+  const bare = trimmed;
   const checksum = computeDescriptorChecksumCore(bare);
   return `${bare}#${checksum}`;
 }
@@ -303,7 +328,8 @@ export function descriptorAtIndex(rangedDescriptor: string, index: number): stri
   if (!Number.isInteger(index) || index < 0) {
     throw new DescriptorValidationError('INVALID_INDEX', 'Derivation index must be a non-negative integer');
   }
-  const bare = stripDescriptorChecksum(rangedDescriptor);
+  // Trust caller checksums (e.g. Bitcoin Core getdescriptorinfo); recompute locally after rewrite.
+  const bare = stripDescriptorChecksum(rangedDescriptor, { verify: false });
   if (!bare.includes('/*')) {
     // Already concrete — return with checksum
     return withDescriptorChecksum(bare);
@@ -340,7 +366,9 @@ export async function deriveWatchOnlyAddress(options: {
   // Prefer Core's checksum when available
   let descriptor = normalized.descriptor;
   try {
-    const info = await options.rpc.getdescriptorinfo(stripDescriptorChecksum(normalized.descriptor));
+    const info = await options.rpc.getdescriptorinfo(
+      stripDescriptorChecksum(normalized.descriptor, { verify: false }),
+    );
     if (info.hasprivatekeys) {
       throw new DescriptorValidationError(
         'PRIVATE_KEY_MATERIAL',

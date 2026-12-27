@@ -322,6 +322,39 @@ describe('@satoshiflow/sdk-js', () => {
           { status: 201 },
         );
       }
+      if (u.pathname === '/v1/reconciliation/by-api-key') {
+        return new Response(
+          JSON.stringify({
+            businesses: [
+              {
+                apiKeyId: 'key_1',
+                keyPrefix: 'sf_test_ab12',
+                label: 'Storefront',
+                businessName: 'North Shop',
+                paymentCount: 1,
+                settledMerchantMsat: '1000',
+                feeObligationMsat: '0',
+                settledFeeMsat: '10',
+                discrepancyMsat: '0',
+                status: 'CLEAN',
+              },
+            ],
+            allBusinesses: {
+              apiKeyId: null,
+              keyPrefix: null,
+              label: 'All Businesses',
+              businessName: 'All Businesses',
+              paymentCount: 1,
+              settledMerchantMsat: '1000',
+              feeObligationMsat: '0',
+              settledFeeMsat: '10',
+              discrepancyMsat: '0',
+              status: 'CLEAN',
+            },
+          }),
+          { status: 200 },
+        );
+      }
       if (u.pathname === '/v1/reconciliation/runs/rr_1') {
         return new Response(
           JSON.stringify({
@@ -360,6 +393,9 @@ describe('@satoshiflow/sdk-js', () => {
     await client.ledger.listEntries({ limit: 5 });
     await client.reconciliation.createRun({});
     await client.reconciliation.getRun('rr_1');
+    expect(await client.reconciliation.byApiKey()).toMatchObject({
+      businesses: [{ apiKeyId: 'key_1', businessName: 'North Shop' }],
+    });
 
     expect(paths).toEqual(
       expect.arrayContaining([
@@ -372,8 +408,44 @@ describe('@satoshiflow/sdk-js', () => {
         'GET /v1/ledger/entries',
         'POST /v1/reconciliation/runs',
         'GET /v1/reconciliation/runs/rr_1',
+        'GET /v1/reconciliation/by-api-key',
       ]),
     );
+  });
+
+  it('passes apiKeyId filters on list endpoints', async () => {
+    const urls: string[] = [];
+    const fetchImpl = mockFetch(async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ data: [], next_cursor: null }), { status: 200 });
+    });
+    const client = new SatoshiFlowClient({
+      baseUrl: 'http://api.test',
+      apiKey: 'sf_test_abc',
+      fetchImpl,
+    });
+    await client.payments.list({ apiKeyId: 'key_1' });
+    await client.ledger.listEntries({ apiKeyId: 'key_1' });
+    await client.subscriptions.list({ apiKeyId: 'key_1' });
+    await client.installmentPlans.list({ apiKeyId: 'key_1' });
+    await client.microcredits.listAccounts({ apiKeyId: 'key_1' });
+    await client.reconciliation.byApiKey({ apiKeyId: 'key_1' });
+    expect(urls.some((u) => u.includes('/v1/payments?') && u.includes('apiKeyId=key_1'))).toBe(true);
+    expect(urls.some((u) => u.includes('/v1/ledger/entries?') && u.includes('apiKeyId=key_1'))).toBe(
+      true,
+    );
+    expect(urls.some((u) => u.includes('/v1/subscriptions?') && u.includes('apiKeyId=key_1'))).toBe(
+      true,
+    );
+    expect(
+      urls.some((u) => u.includes('/v1/installment-plans?') && u.includes('apiKeyId=key_1')),
+    ).toBe(true);
+    expect(
+      urls.some((u) => u.includes('/v1/microcredits/accounts?') && u.includes('apiKeyId=key_1')),
+    ).toBe(true);
+    expect(
+      urls.some((u) => u.includes('/v1/reconciliation/by-api-key?') && u.includes('apiKeyId=key_1')),
+    ).toBe(true);
   });
 
   it('microcredits resource covers create/get/topup/debit and maps HTTP 402 to L402 error', async () => {
@@ -696,10 +768,13 @@ describe('@satoshiflow/sdk-js', () => {
       if (url.includes('/v1/plans') && init?.method === 'POST') {
         return new Response(JSON.stringify(billingPlan), { status: 201 });
       }
-      if (url.includes('/v1/mandates') && init?.method === 'POST') {
+      if (url.endsWith('/v1/mandates') && init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
         expect(body.nwcUri).toBeTruthy();
         return new Response(JSON.stringify(mandate), { status: 201 });
+      }
+      if (url.endsWith('/v1/mandates') && (init?.method ?? 'GET') === 'GET') {
+        return new Response(JSON.stringify({ data: [mandate] }), { status: 200 });
       }
       if (url.includes('/v1/subscriptions') && init?.method === 'POST') {
         return new Response(
@@ -774,6 +849,9 @@ describe('@satoshiflow/sdk-js', () => {
     });
     expect(createdMandate.nwc_pubkey_hint).toBeTruthy();
     expect(JSON.stringify(createdMandate)).not.toMatch(/nwcUri|secret/i);
+
+    const listedMandates = await client.mandates.list();
+    expect(listedMandates.data[0]?.id).toBe('mdt_1');
 
     await client.subscriptions.create({
       planId: 'plan_1',

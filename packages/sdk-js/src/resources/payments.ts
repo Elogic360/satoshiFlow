@@ -38,11 +38,13 @@ export class PaymentsResource {
     cursor?: string;
     limit?: number;
     status?: PaymentStatus;
+    apiKeyId?: string;
   }): Promise<ListPaymentsResult> {
     const params = new URLSearchParams();
     if (options?.cursor) params.set('cursor', options.cursor);
     if (options?.limit !== undefined) params.set('limit', String(options.limit));
     if (options?.status) params.set('status', options.status);
+    if (options?.apiKeyId) params.set('apiKeyId', options.apiKeyId);
     const qs = params.toString();
     return this.http.request<ListPaymentsResult>({
       method: 'GET',

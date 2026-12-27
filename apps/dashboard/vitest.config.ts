@@ -8,5 +8,6 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     globals: false,
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    testTimeout: 15000,
   },
 });

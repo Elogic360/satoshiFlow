@@ -189,6 +189,9 @@ export class BitcoinRailService {
         reason: plan.feeBelowDust ? 'ONCHAIN_FEE_SUB_DUST' : 'ONCHAIN_WALLET_NO_MULTI_OUTPUT',
         dueAt: null,
         paidAt: null,
+        apiKeyId: input.payment.apiKeyId,
+        apiKeyLabel: input.payment.apiKeyLabel,
+        apiKeyBusinessName: input.payment.apiKeyBusinessName,
       });
       feeObligationId = obligation.id;
       feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
@@ -333,7 +336,7 @@ export class BitcoinRailService {
             requiredConfirmations,
           },
           {
-            jobId: `onchain:${result.txid}`,
+            jobId: `onchain-${result.txid}`,
             repeat: { every: 5_000 },
             removeOnComplete: true,
             removeOnFail: 100,

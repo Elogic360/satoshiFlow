@@ -72,6 +72,12 @@ describe('Phase 11 billing engine', () => {
 
     const fetched = await mandates.get(merchant.id, created.id);
     expect(JSON.stringify(fetched)).not.toContain('testsecretvalue99999');
+
+    const listed = await mandates.list(merchant.id);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.id).toBe(created.id);
+    expect(JSON.stringify(listed)).not.toContain('testsecretvalue99999');
+    expect(JSON.stringify(listed)).not.toContain('nostr+walletconnect');
   });
 
   it('falls back to invoice renewal when NWC mandate is revoked', async () => {

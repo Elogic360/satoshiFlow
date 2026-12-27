@@ -1,5 +1,9 @@
 import type { HttpClient } from '../http.js';
-import type { CreateReconciliationRunInput, ReconciliationRun } from '../types.js';
+import type {
+  CreateReconciliationRunInput,
+  ReconciliationByApiKeyResponse,
+  ReconciliationRun,
+} from '../types.js';
 
 export class ReconciliationResource {
   constructor(private readonly http: HttpClient) {}
@@ -17,6 +21,18 @@ export class ReconciliationResource {
     return this.http.request<ReconciliationRun>({
       method: 'GET',
       path: `/v1/reconciliation/runs/${encodeURIComponent(id)}`,
+    });
+  }
+
+  async byApiKey(options?: { apiKeyId?: string }): Promise<ReconciliationByApiKeyResponse> {
+    const params = new URLSearchParams();
+    if (options?.apiKeyId) {
+      params.set('apiKeyId', options.apiKeyId);
+    }
+    const qs = params.toString();
+    return this.http.request<ReconciliationByApiKeyResponse>({
+      method: 'GET',
+      path: `/v1/reconciliation/by-api-key${qs ? `?${qs}` : ''}`,
     });
   }
 }

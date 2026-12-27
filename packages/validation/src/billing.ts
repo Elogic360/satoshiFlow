@@ -67,6 +67,7 @@ export const createSubscriptionSchema = z.object({
   mandateId: z.string().min(1).optional(),
   trialDays: z.number().int().min(0).max(365).optional(),
   metadata: z.record(z.unknown()).optional(),
+  apiKeyId: z.string().min(1).optional(),
 });
 
 export type CreateSubscriptionRequest = z.infer<typeof createSubscriptionSchema>;
@@ -88,7 +89,24 @@ export const createInstallmentPlanSchema = z.object({
   targetMsat: positiveMsatString.optional(),
   expiresAt: z.string().datetime().optional(),
   metadata: z.record(z.unknown()).optional(),
+  apiKeyId: z.string().min(1).optional(),
 });
+
+export const listSubscriptionsQuerySchema = z.object({
+  status: z
+    .enum(['ACTIVE', 'TRIALING', 'PAST_DUE', 'PAUSED', 'CANCELLED', 'EXPIRED'])
+    .optional(),
+  apiKeyId: z.string().min(1).optional(),
+});
+
+export type ListSubscriptionsQuery = z.infer<typeof listSubscriptionsQuerySchema>;
+
+export const listInstallmentPlansQuerySchema = z.object({
+  status: z.enum(['OPEN', 'PARTIALLY_PAID', 'COMPLETED', 'EXPIRED', 'CANCELLED']).optional(),
+  apiKeyId: z.string().min(1).optional(),
+});
+
+export type ListInstallmentPlansQuery = z.infer<typeof listInstallmentPlansQuerySchema>;
 
 export type CreateInstallmentPlanRequest = z.infer<typeof createInstallmentPlanSchema>;
 

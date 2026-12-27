@@ -1,17 +1,48 @@
 import type {
+  BillingInterval,
+  BillingPlan,
+  BillingPlanKind,
   CancelPaymentResult,
+  CreateBillingPlanInput,
+  CreateInstallmentPartialPaymentResult,
+  CreateInstallmentPaymentInput,
+  CreateInstallmentPlanInput,
+  CreateMandateInput,
+  CreateMicroCreditAccountInput,
+  CreateMicroCreditTopupInput,
   CreateReconciliationRunInput,
+  CreateSubscriptionInput,
   CreateWebhookEndpointInput,
+  DebitMicroCreditInput,
   FeeObligation,
+  FxPolicy,
+  InstallmentPayment,
+  InstallmentPlan,
+  InstallmentPlanStatus,
   LedgerEntry,
   LightningPaymentDetails,
+  ListBillingPlansResult,
+  ListInstallmentPlansResult,
   ListLedgerEntriesResult,
   ListPaymentsResult,
+  ListSubscriptionsResult,
+  Mandate,
+  MandatePeriod,
+  MandateStatus,
+  MicroCreditAccount,
+  MicroCreditDebitResult,
+  MicroCreditLedgerEntry,
+  MicroCreditTopupResult,
   PaymentResponse,
   PaymentStatus,
   ReconciliationRun,
+  RenewSubscriptionInput,
+  RenewSubscriptionResult,
   SettleFeeObligationInput,
   SettleFeeObligationResult,
+  Subscription,
+  SubscriptionStatus,
+  UpdateBillingPlanInput,
   WebhookDelivery,
   WebhookDeliveryReplayResult,
   WebhookEndpoint,
@@ -19,19 +50,50 @@ import type {
 } from '@satoshiflow/sdk-js';
 
 export type {
+  BillingInterval,
+  BillingPlan,
+  BillingPlanKind,
   CancelPaymentResult,
+  CreateBillingPlanInput,
+  CreateInstallmentPartialPaymentResult,
+  CreateInstallmentPaymentInput,
+  CreateInstallmentPlanInput,
+  CreateMandateInput,
+  CreateMicroCreditAccountInput,
+  CreateMicroCreditTopupInput,
   CreateReconciliationRunInput,
+  CreateSubscriptionInput,
   CreateWebhookEndpointInput,
+  DebitMicroCreditInput,
   FeeObligation,
+  FxPolicy,
+  InstallmentPayment,
+  InstallmentPlan,
+  InstallmentPlanStatus,
   LedgerEntry,
   LightningPaymentDetails,
+  ListBillingPlansResult,
+  ListInstallmentPlansResult,
   ListLedgerEntriesResult,
   ListPaymentsResult,
+  ListSubscriptionsResult,
+  Mandate,
+  MandatePeriod,
+  MandateStatus,
+  MicroCreditAccount,
+  MicroCreditDebitResult,
+  MicroCreditLedgerEntry,
+  MicroCreditTopupResult,
   PaymentResponse,
   PaymentStatus,
   ReconciliationRun,
+  RenewSubscriptionInput,
+  RenewSubscriptionResult,
   SettleFeeObligationInput,
   SettleFeeObligationResult,
+  Subscription,
+  SubscriptionStatus,
+  UpdateBillingPlanInput,
   WebhookDelivery,
   WebhookDeliveryReplayResult,
   WebhookEndpoint,
@@ -97,6 +159,9 @@ export interface ApiKeyPublic {
   lastUsedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
+  name?: string | null;
+  label?: string | null;
+  businessName?: string | null;
 }
 
 export interface ApiKeyCreated extends ApiKeyPublic {
@@ -105,6 +170,8 @@ export interface ApiKeyCreated extends ApiKeyPublic {
 
 export interface CreateApiKeyRequest {
   name?: string;
+  label?: string;
+  businessName?: string;
   scopes: Array<ApiKeyScope['scope']>;
   isLive?: boolean;
   expiresAt?: string;
@@ -161,11 +228,52 @@ export interface ListPaymentsQuery {
   cursor?: string;
   limit?: number;
   status?: PaymentStatus;
+  apiKeyId?: string;
 }
 
 export interface ListLedgerQuery {
   cursor?: string;
   limit?: number;
+  apiKeyId?: string;
+}
+
+export interface ListFeeObligationsQuery {
+  apiKeyId?: string;
+}
+
+export interface ListSubscriptionsQuery {
+  status?: SubscriptionStatus;
+  apiKeyId?: string;
+}
+
+export interface ListInstallmentPlansQuery {
+  status?: InstallmentPlanStatus;
+  apiKeyId?: string;
+}
+
+export interface ListMandatesResult {
+  data: Mandate[];
+}
+
+export interface ListMicroCreditAccountsResult {
+  data: MicroCreditAccount[];
+}
+
+export interface ReconciliationByApiKeyRow {
+  api_key_id: string | null;
+  business_name: string | null;
+  label: string | null;
+  prefix: string | null;
+  payment_count: number;
+  settled_merchant_msat: string;
+  fee_obligation_msat: string;
+  settled_fee_msat: string;
+  discrepancy_msat: string;
+  status: string;
+}
+
+export interface ReconciliationByApiKeyResult {
+  data: ReconciliationByApiKeyRow[];
 }
 
 export interface UpdateWebhookEndpointRequest {

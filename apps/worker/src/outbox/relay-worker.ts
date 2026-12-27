@@ -172,7 +172,7 @@ export async function processOutboxRelayJob(
 
         if (!deliveryId) {
           // Store may have already created deliveries at write time; synthesize job id from outbox.
-          deliveryId = `${event.id}:${endpoint.id}`;
+          deliveryId = `${event.id}-${endpoint.id}`;
         }
 
         await deps.webhookQueue.add(

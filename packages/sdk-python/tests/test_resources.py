@@ -84,6 +84,12 @@ def _resource_handler(req):
         )
     if path == "/v1/ledger/entries":
         return FakeResponse(200, {"data": [], "next_cursor": None})
+    if path == "/v1/microcredits/accounts" and method == "GET":
+        return FakeResponse(200, {"data": []})
+    if path == "/v1/subscriptions" and method == "GET":
+        return FakeResponse(200, {"data": []})
+    if path == "/v1/installment-plans" and method == "GET":
+        return FakeResponse(200, {"data": []})
     if path == "/v1/reconciliation/runs" and method == "POST":
         return FakeResponse(
             201,
@@ -95,6 +101,38 @@ def _resource_handler(req):
                 "finished_at": "2026-12-22T00:00:00.000Z",
                 "summary": {},
                 "discrepancies": [],
+            },
+        )
+    if path == "/v1/reconciliation/by-api-key":
+        return FakeResponse(
+            200,
+            {
+                "businesses": [
+                    {
+                        "apiKeyId": "key_1",
+                        "keyPrefix": "sf_test_ab12",
+                        "label": "Storefront",
+                        "businessName": "North Shop",
+                        "paymentCount": 1,
+                        "settledMerchantMsat": "1000",
+                        "feeObligationMsat": "0",
+                        "settledFeeMsat": "10",
+                        "discrepancyMsat": "0",
+                        "status": "CLEAN",
+                    }
+                ],
+                "allBusinesses": {
+                    "apiKeyId": None,
+                    "keyPrefix": None,
+                    "label": "All Businesses",
+                    "businessName": "All Businesses",
+                    "paymentCount": 1,
+                    "settledMerchantMsat": "1000",
+                    "feeObligationMsat": "0",
+                    "settledFeeMsat": "10",
+                    "discrepancyMsat": "0",
+                    "status": "CLEAN",
+                },
             },
         )
     if path == "/v1/reconciliation/runs/rr_1":
@@ -132,6 +170,8 @@ def test_checkout_webhooks_fee_ledger_reconciliation_hit_correct_paths() -> None
         client.ledger.list_entries({"limit": 5})
         client.reconciliation.create_run({})
         client.reconciliation.get_run("rr_1")
+        by_key = client.reconciliation.by_api_key()
+        assert by_key["businesses"][0]["businessName"] == "North Shop"
 
         # Top-level helpers
         assert client.get_checkout("tok")["id"] == "tok"
@@ -159,6 +199,7 @@ def test_checkout_webhooks_fee_ledger_reconciliation_hit_correct_paths() -> None
         "GET /v1/ledger/entries",
         "POST /v1/reconciliation/runs",
         "GET /v1/reconciliation/runs/rr_1",
+        "GET /v1/reconciliation/by-api-key",
     ]:
         assert expected in paths
 
@@ -180,6 +221,23 @@ def test_checkout_webhooks_fee_ledger_reconciliation_hit_correct_paths() -> None
         if urlparse(call.full_url).path == "/v1/reconciliation/runs" and call.get_method() == "POST"
     ]
     assert {"merchantId": "m1", "paymentIds": ["pay_1"]} in recon
+
+
+def test_list_filters_encode_api_key_id() -> None:
+    mock = UrlOpenMock(_resource_handler)
+    with patch("urllib.request.urlopen", mock):
+        client = SatoshiFlowClient(api_key="sf_test_abc", base_url="http://api.test")
+        client.ledger.list_entries(api_key_id="key_1")
+        client.subscriptions.list(api_key_id="key_1")
+        client.installment_plans.list(apiKeyId="key_1")
+        client.microcredits.list_accounts(api_key_id="key_1")
+        client.reconciliation.by_api_key(api_key_id="key_1")
+    urls = [call.full_url for call in mock.calls]
+    assert any("/v1/ledger/entries?" in url and "apiKeyId=key_1" in url for url in urls)
+    assert any("/v1/subscriptions?" in url and "apiKeyId=key_1" in url for url in urls)
+    assert any("/v1/installment-plans?" in url and "apiKeyId=key_1" in url for url in urls)
+    assert any("/v1/microcredits/accounts?" in url and "apiKeyId=key_1" in url for url in urls)
+    assert any("/v1/reconciliation/by-api-key?" in url and "apiKeyId=key_1" in url for url in urls)
 
 
 def test_ledger_list_encodes_cursor_and_limit() -> None:

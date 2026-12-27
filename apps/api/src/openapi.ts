@@ -677,6 +677,12 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               required: false,
               schema: enumSchema(PAYMENT_STATUSES),
             },
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
           ],
           responses: {
             '200': {
@@ -885,6 +891,14 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           summary: 'List merchant fee obligations (platform fee billing)',
           operationId: 'listFeeObligations',
           security: bearerSecurity,
+          parameters: [
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
           responses: {
             '200': {
               description: 'Fee obligations',
@@ -935,6 +949,39 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         },
       },
       '/v1/microcredits/accounts': {
+        get: {
+          tags: ['Micro Credits'],
+          summary: 'List merchant micro-credit accounts',
+          operationId: 'listMicroCreditAccounts',
+          security: bearerSecurity,
+          parameters: [
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Micro-credit accounts',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/MicroCreditAccount' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         post: {
           tags: ['Micro Credits'],
           summary: 'Create or retrieve a customer micro-credit account',
@@ -1196,6 +1243,32 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             },
           },
         },
+        get: {
+          tags: ['Mandates'],
+          summary: 'List NWC spending mandates (public fields only)',
+          operationId: 'listMandates',
+          security: bearerSecurity,
+          responses: {
+            '200': {
+              description: 'Mandates for the authenticated merchant',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/Mandate' },
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       '/v1/mandates/{id}': {
         get: {
@@ -1309,6 +1382,12 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               in: 'query',
               required: false,
               schema: enumSchema(SUBSCRIPTION_STATUSES),
+            },
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
             },
           ],
           responses: {
@@ -1482,6 +1561,12 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               required: false,
               schema: enumSchema(INSTALLMENT_PLAN_STATUSES),
             },
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
           ],
           responses: {
             '200': {
@@ -1636,6 +1721,12 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               in: 'query',
               required: false,
               schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+            },
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
             },
           ],
           responses: {
@@ -1815,7 +1906,66 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           },
         },
       },
+      '/v1/reconciliation/by-api-key': {
+        get: {
+          tags: ['Reconciliation'],
+          summary: 'Per-business reconciliation totals grouped by API key',
+          operationId: 'getReconciliationByApiKey',
+          security: bearerSecurity,
+          parameters: [
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Per-key and all-businesses settlement totals',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ReconciliationByApiKeyResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
       '/v1/reconciliation/runs': {
+        get: {
+          tags: ['Reconciliation'],
+          summary: 'List reconciliation runs for the authenticated merchant',
+          operationId: 'listReconciliationRuns',
+          security: bearerSecurity,
+          parameters: [
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Reconciliation runs',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/ReconciliationRunResponse' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         post: {
           tags: ['Reconciliation'],
           summary: 'Create reconciliation run (OWNER|ADMIN|FINANCE or ledger:read key)',
@@ -2019,7 +2169,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           type: 'object',
           required: ['scopes'],
           properties: {
-            name: { type: 'string', minLength: 1, maxLength: 120 },
+            name: { type: 'string', minLength: 1, maxLength: 120, description: 'Alias for label' },
+            label: { type: 'string', minLength: 1, maxLength: 120 },
+            businessName: { type: 'string', minLength: 1, maxLength: 120 },
             scopes: {
               type: 'array',
               minItems: 1,
@@ -2035,6 +2187,8 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           required: [
             'id',
             'prefix',
+            'label',
+            'businessName',
             'scopes',
             'isLive',
             'revokedAt',
@@ -2045,6 +2199,8 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           properties: {
             id: { type: 'string' },
             prefix: { type: 'string' },
+            label: { type: ['string', 'null'] },
+            businessName: { type: ['string', 'null'] },
             scopes: { type: 'array', items: enumSchema(API_KEY_SCOPES) },
             isLive: { type: 'boolean' },
             revokedAt: { type: ['string', 'null'], format: 'date-time' },
@@ -2164,6 +2320,11 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             externalOrderId: { type: 'string', minLength: 1, maxLength: 200 },
             metadata: { type: 'object', additionalProperties: true },
             walletSupportsMultiOutput: { type: 'boolean', default: true },
+            apiKeyId: {
+              type: 'string',
+              minLength: 1,
+              description: 'Dashboard JWT may attribute the payment to an owned API key',
+            },
           },
           additionalProperties: false,
         },
@@ -2557,6 +2718,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             due_at: { type: ['string', 'null'], format: 'date-time' },
             paid_at: { type: ['string', 'null'], format: 'date-time' },
             created_at: { type: 'string', format: 'date-time' },
+            api_key_id: { type: ['string', 'null'] },
           },
           additionalProperties: false,
         },
@@ -2565,6 +2727,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           required: ['customerRef'],
           properties: {
             customerRef: { type: 'string', minLength: 1, maxLength: 255 },
+            apiKeyId: { type: 'string', minLength: 1 },
           },
           additionalProperties: false,
         },
@@ -2750,6 +2913,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             journal_code: { type: 'string' },
             payment_intent_id: { type: ['string', 'null'] },
             description: { type: ['string', 'null'] },
+            api_key_id: { type: ['string', 'null'] },
             created_at: { type: 'string', format: 'date-time' },
             lines: {
               type: 'array',
@@ -2981,6 +3145,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             mandateId: { type: 'string', minLength: 1 },
             trialDays: { type: 'integer', minimum: 0, maximum: 365 },
             metadata: { type: 'object', additionalProperties: true },
+            apiKeyId: { type: 'string', minLength: 1 },
           },
           additionalProperties: false,
         },
@@ -3076,6 +3241,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             targetMsat: { type: 'string', pattern: '^[0-9]+$' },
             expiresAt: { type: 'string', format: 'date-time' },
             metadata: { type: 'object', additionalProperties: true },
+            apiKeyId: { type: 'string', minLength: 1 },
           },
           additionalProperties: false,
         },
@@ -3236,6 +3402,46 @@ export function buildOpenApiDocument(): Record<string, unknown> {
                 additionalProperties: true,
               },
             },
+          },
+          additionalProperties: false,
+        },
+        ReconciliationByApiKeyBusiness: {
+          type: 'object',
+          required: [
+            'apiKeyId',
+            'keyPrefix',
+            'label',
+            'businessName',
+            'paymentCount',
+            'settledMerchantMsat',
+            'feeObligationMsat',
+            'settledFeeMsat',
+            'discrepancyMsat',
+            'status',
+          ],
+          properties: {
+            apiKeyId: { type: ['string', 'null'] },
+            keyPrefix: { type: ['string', 'null'] },
+            label: { type: ['string', 'null'] },
+            businessName: { type: ['string', 'null'] },
+            paymentCount: { type: 'integer', minimum: 0 },
+            settledMerchantMsat: { type: 'string' },
+            feeObligationMsat: { type: 'string' },
+            settledFeeMsat: { type: 'string' },
+            discrepancyMsat: { type: 'string' },
+            status: { type: 'string', enum: ['CLEAN', 'DISCREPANCIES_FOUND'] },
+          },
+          additionalProperties: false,
+        },
+        ReconciliationByApiKeyResponse: {
+          type: 'object',
+          required: ['businesses', 'allBusinesses'],
+          properties: {
+            businesses: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/ReconciliationByApiKeyBusiness' },
+            },
+            allBusinesses: { $ref: '#/components/schemas/ReconciliationByApiKeyBusiness' },
           },
           additionalProperties: false,
         },

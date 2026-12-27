@@ -35,6 +35,7 @@ const samplePayment: PaymentResponse = {
 describe('PaymentsPage', () => {
   it('renders independent badges and cancels via API', async () => {
     const client = new DashboardApiClient('http://localhost:0');
+    vi.spyOn(client, 'listApiKeys').mockResolvedValue({ data: [] });
     const listPayments = vi.spyOn(client, 'listPayments').mockResolvedValue({
       data: [samplePayment],
       next_cursor: null,

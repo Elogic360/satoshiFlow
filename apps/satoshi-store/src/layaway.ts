@@ -48,7 +48,7 @@ export class LayawayService {
         title: book.title,
         ...(input.customerEmail ? { customerEmail: input.customerEmail } : {}),
       },
-      idempotencyKey: `layaway-${book.sku}-${customerRef}`,
+      idempotencyKey: sanitizeIdempotencyKey(`layaway-${book.sku}-${customerRef}`),
     });
 
     const now = new Date().toISOString();
@@ -90,7 +90,9 @@ export class LayawayService {
     const amountMinor = String(Math.round(amountUsd * 100));
     const result = await this.client.installmentPlans.createPayment(layaway.installmentPlanId, {
       amountMinor,
-      idempotencyKey: `layaway-pay-${layawayId}-${amountMinor}-${Date.now()}`,
+      idempotencyKey: sanitizeIdempotencyKey(
+        `layaway-pay-${layawayId}-${amountMinor}-${Date.now()}`,
+      ),
     });
 
     const payment = result.payment;
@@ -184,4 +186,9 @@ export class LayawayService {
 
 function trimSlash(url: string): string {
   return url.replace(/\/$/, '');
+}
+
+/** SatoshiFlow Idempotency-Key allows only URL-safe chars: A-Za-z0-9._~- */
+function sanitizeIdempotencyKey(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9._~-]+/g, '-').slice(0, 255);
 }

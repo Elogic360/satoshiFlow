@@ -2,29 +2,58 @@ import type {
   ApiKeyCreated,
   ApiKeyPublic,
   AuthSessionResponse,
+  BillingPlan,
   CancelPaymentResult,
   CreateApiKeyRequest,
+  CreateBillingPlanInput,
+  CreateInstallmentPartialPaymentResult,
+  CreateInstallmentPaymentInput,
+  CreateInstallmentPlanInput,
+  CreateMandateInput,
+  CreateMicroCreditAccountInput,
+  CreateMicroCreditTopupInput,
   CreateReconciliationRunInput,
+  CreateSubscriptionInput,
   CreateWebhookEndpointInput,
+  DebitMicroCreditInput,
   ErrorEnvelope,
   FeeObligation,
+  InstallmentPlan,
   LedgerEntry,
   LightningPaymentDetails,
+  ListBillingPlansResult,
+  ListFeeObligationsQuery,
+  ListInstallmentPlansQuery,
+  ListInstallmentPlansResult,
   ListLedgerEntriesResult,
   ListLedgerQuery,
+  ListMandatesResult,
+  ListMicroCreditAccountsResult,
   ListPaymentsQuery,
   ListPaymentsResult,
+  ListSubscriptionsQuery,
+  ListSubscriptionsResult,
   LoginRequest,
+  Mandate,
   MerchantWalletConfig,
+  MicroCreditAccount,
+  MicroCreditDebitResult,
+  MicroCreditTopupResult,
   OnchainWalletConfigRequest,
   LightningWalletConfigRequest,
   OpenApiDocument,
   PaymentResponse,
+  ReconciliationByApiKeyResult,
+  ReconciliationByApiKeyRow,
   ReconciliationRun,
   RegisterMerchantRequest,
+  RenewSubscriptionInput,
+  RenewSubscriptionResult,
   SettleFeeObligationInput,
   SettleFeeObligationResult,
+  Subscription,
   TokenPair,
+  UpdateBillingPlanInput,
   UpdateWebhookEndpointRequest,
   WebhookDelivery,
   WebhookDeliveryReplayResult,
@@ -208,6 +237,9 @@ export class DashboardApiClient {
     if (query.status) {
       params.set('status', query.status);
     }
+    if (query.apiKeyId) {
+      params.set('apiKeyId', query.apiKeyId);
+    }
     const qs = params.toString();
     return this.request<ListPaymentsResult>(`/v1/payments${qs ? `?${qs}` : ''}`);
   }
@@ -268,12 +300,20 @@ export class DashboardApiClient {
     if (query.limit !== undefined) {
       params.set('limit', String(query.limit));
     }
+    if (query.apiKeyId) {
+      params.set('apiKeyId', query.apiKeyId);
+    }
     const qs = params.toString();
     return this.request<ListLedgerEntriesResult>(`/v1/ledger/entries${qs ? `?${qs}` : ''}`);
   }
 
-  listFeeObligations(): Promise<{ data: FeeObligation[] }> {
-    return this.request<{ data: FeeObligation[] }>('/v1/fee-obligations');
+  listFeeObligations(query: ListFeeObligationsQuery = {}): Promise<{ data: FeeObligation[] }> {
+    const params = new URLSearchParams();
+    if (query.apiKeyId) {
+      params.set('apiKeyId', query.apiKeyId);
+    }
+    const qs = params.toString();
+    return this.request<{ data: FeeObligation[] }>(`/v1/fee-obligations${qs ? `?${qs}` : ''}`);
   }
 
   settleFeeObligation(
@@ -339,6 +379,23 @@ export class DashboardApiClient {
     return this.request<ReconciliationRun>(`/v1/reconciliation/runs/${encodeURIComponent(id)}`);
   }
 
+  async getReconciliationByApiKey(query: { apiKeyId?: string } = {}): Promise<ReconciliationByApiKeyResult> {
+    const params = new URLSearchParams();
+    if (query.apiKeyId) {
+      params.set('apiKeyId', query.apiKeyId);
+    }
+    const qs = params.toString();
+    try {
+      const raw = await this.request<unknown>(`/v1/reconciliation/by-api-key${qs ? `?${qs}` : ''}`);
+      return normalizeReconciliationByApiKey(raw);
+    } catch (err) {
+      if (isMissingEndpoint(err)) {
+        return { data: [] };
+      }
+      throw err;
+    }
+  }
+
   listApiKeys(): Promise<{ data: ApiKeyPublic[] }> {
     return this.request<{ data: ApiKeyPublic[] }>('/v1/api-keys');
   }
@@ -360,6 +417,350 @@ export class DashboardApiClient {
   getOpenApiDocument(): Promise<OpenApiDocument> {
     return this.request<OpenApiDocument>('/v1/openapi.json', { auth: false });
   }
+
+  listPlans(query: { activeOnly?: boolean; apiKeyId?: string } = {}): Promise<ListBillingPlansResult> {
+    const params = new URLSearchParams();
+    if (query.activeOnly) {
+      params.set('active', 'true');
+    }
+    if (query.apiKeyId) {
+      params.set('apiKeyId', query.apiKeyId);
+    }
+    const qs = params.toString();
+    return this.request<ListBillingPlansResult>(`/v1/plans${qs ? `?${qs}` : ''}`);
+  }
+
+  getPlan(id: string): Promise<BillingPlan> {
+    return this.request<BillingPlan>(`/v1/plans/${encodeURIComponent(id)}`);
+  }
+
+  createPlan(body: CreateBillingPlanInput): Promise<BillingPlan> {
+    return this.request<BillingPlan>('/v1/plans', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  updatePlan(id: string, body: UpdateBillingPlanInput): Promise<BillingPlan> {
+    return this.request<BillingPlan>(`/v1/plans/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  deletePlan(id: string): Promise<void> {
+    return this.request<void>(`/v1/plans/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  listSubscriptions(query: ListSubscriptionsQuery = {}): Promise<ListSubscriptionsResult> {
+    const params = new URLSearchParams();
+    if (query.status) {
+      params.set('status', query.status);
+    }
+    if (query.apiKeyId) {
+      params.set('apiKeyId', query.apiKeyId);
+    }
+    const qs = params.toString();
+    return this.request<ListSubscriptionsResult>(`/v1/subscriptions${qs ? `?${qs}` : ''}`);
+  }
+
+  getSubscription(id: string): Promise<Subscription> {
+    return this.request<Subscription>(`/v1/subscriptions/${encodeURIComponent(id)}`);
+  }
+
+  createSubscription(body: CreateSubscriptionInput): Promise<Subscription> {
+    return this.request<Subscription>('/v1/subscriptions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  pauseSubscription(id: string): Promise<Subscription> {
+    return this.request<Subscription>(`/v1/subscriptions/${encodeURIComponent(id)}/pause`, {
+      method: 'POST',
+    });
+  }
+
+  resumeSubscription(id: string): Promise<Subscription> {
+    return this.request<Subscription>(`/v1/subscriptions/${encodeURIComponent(id)}/resume`, {
+      method: 'POST',
+    });
+  }
+
+  cancelSubscription(id: string): Promise<Subscription> {
+    return this.request<Subscription>(`/v1/subscriptions/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    });
+  }
+
+  renewSubscription(
+    id: string,
+    body: RenewSubscriptionInput = {},
+    idempotencyKey: string = crypto.randomUUID(),
+  ): Promise<RenewSubscriptionResult> {
+    const payload: { preview?: boolean } = {};
+    if (body.preview !== undefined) {
+      payload.preview = body.preview;
+    }
+    return this.request<RenewSubscriptionResult>(`/v1/subscriptions/${encodeURIComponent(id)}/renew`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async listMandates(): Promise<ListMandatesResult> {
+    try {
+      const raw = await this.request<ListMandatesResult | Mandate[]>('/v1/mandates');
+      if (Array.isArray(raw)) {
+        return { data: raw };
+      }
+      return { data: raw.data ?? [] };
+    } catch (err) {
+      if (isMissingEndpoint(err)) {
+        return { data: [] };
+      }
+      throw err;
+    }
+  }
+
+  getMandate(id: string): Promise<Mandate> {
+    return this.request<Mandate>(`/v1/mandates/${encodeURIComponent(id)}`);
+  }
+
+  createMandate(body: CreateMandateInput): Promise<Mandate> {
+    return this.request<Mandate>('/v1/mandates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  revokeMandate(id: string): Promise<Mandate> {
+    return this.request<Mandate>(`/v1/mandates/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+    });
+  }
+
+  pauseMandate(id: string): Promise<Mandate> {
+    return this.request<Mandate>(`/v1/mandates/${encodeURIComponent(id)}/pause`, {
+      method: 'POST',
+    });
+  }
+
+  resumeMandate(id: string): Promise<Mandate> {
+    return this.request<Mandate>(`/v1/mandates/${encodeURIComponent(id)}/resume`, {
+      method: 'POST',
+    });
+  }
+
+  listInstallmentPlans(query: ListInstallmentPlansQuery = {}): Promise<ListInstallmentPlansResult> {
+    const params = new URLSearchParams();
+    if (query.status) {
+      params.set('status', query.status);
+    }
+    if (query.apiKeyId) {
+      params.set('apiKeyId', query.apiKeyId);
+    }
+    const qs = params.toString();
+    return this.request<ListInstallmentPlansResult>(`/v1/installment-plans${qs ? `?${qs}` : ''}`);
+  }
+
+  getInstallmentPlan(id: string): Promise<InstallmentPlan> {
+    return this.request<InstallmentPlan>(`/v1/installment-plans/${encodeURIComponent(id)}`);
+  }
+
+  createInstallmentPlan(
+    body: CreateInstallmentPlanInput,
+    idempotencyKey: string = crypto.randomUUID(),
+  ): Promise<InstallmentPlan> {
+    return this.request<InstallmentPlan>('/v1/installment-plans', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  createInstallmentPayment(
+    id: string,
+    body: CreateInstallmentPaymentInput,
+    idempotencyKey: string = crypto.randomUUID(),
+  ): Promise<CreateInstallmentPartialPaymentResult> {
+    return this.request<CreateInstallmentPartialPaymentResult>(
+      `/v1/installment-plans/${encodeURIComponent(id)}/payments`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+
+  cancelInstallmentPlan(id: string): Promise<InstallmentPlan> {
+    return this.request<InstallmentPlan>(`/v1/installment-plans/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    });
+  }
+
+  expireInstallmentPlan(id: string): Promise<InstallmentPlan> {
+    return this.request<InstallmentPlan>(`/v1/installment-plans/${encodeURIComponent(id)}/expire`, {
+      method: 'POST',
+    });
+  }
+
+  async listMicroCreditAccounts(): Promise<ListMicroCreditAccountsResult> {
+    try {
+      const raw = await this.request<ListMicroCreditAccountsResult | MicroCreditAccount[]>(
+        '/v1/microcredits/accounts',
+      );
+      if (Array.isArray(raw)) {
+        return { data: raw };
+      }
+      return { data: raw.data ?? [] };
+    } catch (err) {
+      if (isMissingEndpoint(err)) {
+        return { data: [] };
+      }
+      throw err;
+    }
+  }
+
+  getMicroCreditAccount(id: string): Promise<MicroCreditAccount> {
+    return this.request<MicroCreditAccount>(`/v1/microcredits/accounts/${encodeURIComponent(id)}`);
+  }
+
+  createMicroCreditAccount(body: CreateMicroCreditAccountInput): Promise<MicroCreditAccount> {
+    return this.request<MicroCreditAccount>('/v1/microcredits/accounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  createMicroCreditTopup(
+    id: string,
+    body: CreateMicroCreditTopupInput,
+    idempotencyKey: string = crypto.randomUUID(),
+  ): Promise<MicroCreditTopupResult> {
+    return this.request<MicroCreditTopupResult>(
+      `/v1/microcredits/accounts/${encodeURIComponent(id)}/topup`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+
+  debitMicroCredit(
+    id: string,
+    body: DebitMicroCreditInput,
+    idempotencyKey: string = crypto.randomUUID(),
+  ): Promise<MicroCreditDebitResult> {
+    return this.request<MicroCreditDebitResult>(
+      `/v1/microcredits/accounts/${encodeURIComponent(id)}/debit`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+}
+
+function isMissingEndpoint(err: unknown): boolean {
+  return err instanceof ApiClientError && (err.status === 404 || err.status === 405 || err.status === 501);
+}
+
+function normalizeReconciliationByApiKey(raw: unknown): ReconciliationByApiKeyResult {
+  if (!raw || typeof raw !== 'object') {
+    return { data: [] };
+  }
+  const record = raw as Record<string, unknown>;
+  const businesses = Array.isArray(record['data'])
+    ? record['data']
+    : Array.isArray(record['businesses'])
+      ? record['businesses']
+      : Array.isArray(raw)
+        ? raw
+        : [];
+  const rows = [...businesses];
+  if (record['allBusinesses']) {
+    rows.push(record['allBusinesses']);
+  }
+  return {
+    data: rows
+      .map((row) => normalizeReconciliationRow(row))
+      .filter((row): row is ReconciliationByApiKeyRow => row !== null),
+  };
+}
+
+function normalizeReconciliationRow(row: unknown): ReconciliationByApiKeyRow | null {
+  if (!row || typeof row !== 'object') {
+    return null;
+  }
+  const item = row as Record<string, unknown>;
+  return {
+    api_key_id: stringOrNull(item['api_key_id'] ?? item['apiKeyId']),
+    business_name: stringOrNull(item['business_name'] ?? item['businessName']),
+    label: stringOrNull(item['label'] ?? item['name']),
+    prefix: stringOrNull(item['prefix'] ?? item['keyPrefix']),
+    payment_count: numberOrZero(item['payment_count'] ?? item['paymentCount']),
+    settled_merchant_msat: stringOrZero(
+      item['settled_merchant_msat'] ?? item['settledMerchantMsat'] ?? item['merchant_sats'] ?? item['merchantSats'],
+    ),
+    fee_obligation_msat: stringOrZero(item['fee_obligation_msat'] ?? item['feeObligationMsat']),
+    settled_fee_msat: stringOrZero(
+      item['settled_fee_msat'] ?? item['settledFeeMsat'] ?? item['fee_sats'] ?? item['feeSats'],
+    ),
+    discrepancy_msat: stringOrZero(item['discrepancy_msat'] ?? item['discrepancyMsat']),
+    status: typeof item['status'] === 'string' && item['status'].length > 0 ? item['status'] : 'CLEAN',
+  };
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function stringOrZero(value: unknown): string {
+  if (typeof value === 'string' && value.length > 0) {
+    return value;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  return '0';
+}
+
+function numberOrZero(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string' && value.length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
 }
 
 function extractValidationMessages(body: ErrorEnvelope | undefined): string[] {
