@@ -21,10 +21,13 @@ class LedgerResource:
         params: dict[str, str] = {}
         cursor = params_in.get("cursor")
         limit = params_in.get("limit")
+        api_key_id = params_in.get("apiKeyId", params_in.get("api_key_id"))
         if cursor:
             params["cursor"] = str(cursor)
         if limit is not None:
             params["limit"] = str(limit)
+        if api_key_id:
+            params["apiKeyId"] = str(api_key_id)
         qs = urlencode(params)
         return self._http.request(
             method="GET",

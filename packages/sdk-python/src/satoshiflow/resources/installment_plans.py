@@ -39,10 +39,22 @@ class InstallmentPlansResource:
             path=f"/v1/installment-plans/{quote(id, safe='')}",
         )
 
-    def list(self, *, status: str | None = None) -> Any:
-        path = "/v1/installment-plans"
+    def list(
+        self,
+        *,
+        status: str | None = None,
+        api_key_id: str | None = None,
+        apiKeyId: str | None = None,
+    ) -> Any:
+        params: dict[str, str] = {}
         if status:
-            path = f"{path}?{urlencode({'status': status})}"
+            params["status"] = status
+        key_id = apiKeyId or api_key_id
+        if key_id:
+            params["apiKeyId"] = key_id
+        path = "/v1/installment-plans"
+        if params:
+            path = f"{path}?{urlencode(params)}"
         return self._http.request(method="GET", path=path)
 
     def create_payment(

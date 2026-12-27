@@ -161,10 +161,12 @@ model Merchant {
   auditLogs        AuditLog[]
   reconciliationRuns ReconciliationRun[]
   microCreditAccounts MicroCreditAccount[]
+  microCreditPendingTopups MicroCreditPendingTopup[]
   billingPlans        BillingPlan[]
   paymentMandates     PaymentMandate[]
   subscriptions       Subscription[]
   installmentPlans    InstallmentPlan[]
+  ledgerJournalEntries LedgerJournalEntry[]
 }
 
 model MerchantUser {
@@ -190,6 +192,10 @@ model ApiKey {
   keyHash    String    @unique
   /// Public prefix e.g. sf_test_ / sf_live_
   prefix     String
+  /// Optional display label (create request `name` / `label`)
+  label        String?
+  /// Optional per-business attribution name
+  businessName String?
   scopes     String[]
   isLive     Boolean   @default(false)
   revokedAt  DateTime?
@@ -197,7 +203,13 @@ model ApiKey {
   expiresAt  DateTime?
   createdAt  DateTime  @default(now())
 
-  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  merchant              Merchant               @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  paymentIntents        PaymentIntent[]
+  feeObligations        FeeObligation[]
+  microCreditAccounts   MicroCreditAccount[]
+  subscriptions         Subscription[]
+  installmentPlans      InstallmentPlan[]
+  ledgerJournalEntries  LedgerJournalEntry[]
 
   @@index([merchantId])
   @@index([prefix])
@@ -271,10 +283,31 @@ model PaymentIntent {
   metadata        Json?
   checkoutUrl     String?
   expiresAt       DateTime?
+  /// Creating API key (null = dashboard JWT / unattributed)
+  apiKeyId           String?
+  /// Snapshot of ApiKey.label at create time (readable after revoke)
+  apiKeyLabel        String?
+  /// Snapshot of ApiKey.businessName at create time
+  apiKeyBusinessName String?
+  /// Denormalized payment-instruction fields (MemoryStore parity)
+  planKind            String    @default("DUAL_OUTPUT")
+  feeBelowDust        Boolean   @default(false)
+  dustThresholdSats   BigInt?
+  feeObligationId     String?
+  merchantAddress     String?
+  feeAddress          String?
+  onchainUri          String?
+  lightningMerchantInvoice     String?
+  lightningFeeInvoice          String?
+  lightningMerchantPaymentHash String?
+  lightningFeePaymentHash      String?
+  lightningMerchantNodePubkey  String?
+  lightningFeeNodePubkey       String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   merchant               Merchant                 @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  apiKey                 ApiKey?                  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   bitcoinAttempts        BitcoinPaymentAttempt[]
   lightningAttempts      LightningPaymentAttempt[]
   feeObligations         FeeObligation[]
@@ -287,6 +320,7 @@ model PaymentIntent {
   @@index([status])
   @@index([externalOrderId])
   @@index([expiresAt])
+  @@index([apiKeyId])
 }
 
 model BitcoinPaymentAttempt {
@@ -301,6 +335,7 @@ model BitcoinPaymentAttempt {
   /// SatoshiFlow fee destination (platform watch-only)
   feeAddress     String?
   feeScriptType  OutputScriptType? @default(P2WPKH)
+  feeDerivationIndex Int?
 
   /// Multi-output / PSBT plan metadata
   usesMultiOutput Boolean @default(false)
@@ -349,6 +384,10 @@ model LightningPaymentAttempt {
   feeAmountSats     BigInt  @default(0)
   feeSettledAt      DateTime?
 
+  merchantNodePubkey String  @default("")
+  feeNodePubkey      String?
+  feeMode            String  @default("MERCHANT_PAID_PERIODIC")
+
   status    String   @default("MERCHANT_INVOICE_OPEN")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -373,15 +412,22 @@ model FeeObligation {
   dueAt      DateTime?
   paidAt     DateTime?
   invoiceRef String?
+  /// Lightning payment hash of the fee-obligation settlement invoice, when issued.
+  settlementPaymentHash String?
   metadata   Json?
+  apiKeyId           String?
+  apiKeyLabel        String?
+  apiKeyBusinessName String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
   merchant      Merchant       @relation(fields: [merchantId], references: [id], onDelete: Restrict)
   paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+  apiKey        ApiKey?        @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
 
   @@index([merchantId, status])
   @@index([paymentIntentId])
+  @@index([apiKeyId])
 }
 
 // ---------------------------------------------------------------------------
@@ -401,13 +447,36 @@ model MicroCreditAccount {
   balanceMsats       BigInt   @default(0)
   totalCreditedMsats BigInt   @default(0)
   totalDebitedMsats  BigInt   @default(0)
+  apiKeyId           String?
+  apiKeyLabel        String?
+  apiKeyBusinessName String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   merchant Merchant                 @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  apiKey   ApiKey?                  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   entries  MicroCreditLedgerEntry[]
+  pendingTopups MicroCreditPendingTopup[]
 
   @@unique([merchantId, customerRef])
+  @@index([merchantId])
+  @@index([apiKeyId])
+}
+
+/// Pending micro-credit top-up credited only after node-verified PAID/ACCOUNTED.
+model MicroCreditPendingTopup {
+  id              String    @id @default(cuid())
+  accountId       String
+  merchantId      String
+  paymentIntentId String    @unique
+  amountMsats     BigInt
+  credited        Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  creditedAt      DateTime?
+
+  account  MicroCreditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  merchant Merchant           @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
   @@index([merchantId])
 }
 
@@ -466,15 +535,23 @@ model LedgerJournalEntry {
   nodeProof       Json?
   /// If this entry reverses another, point at the original
   reversesEntryId String?  @unique
+  merchantId         String?
+  apiKeyId           String?
+  apiKeyLabel        String?
+  apiKeyBusinessName String?
   createdAt       DateTime @default(now())
 
+  merchant      Merchant?           @relation(fields: [merchantId], references: [id], onDelete: SetNull)
   paymentIntent PaymentIntent?      @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+  apiKey        ApiKey?             @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   reversesEntry LedgerJournalEntry? @relation("JournalReversal", fields: [reversesEntryId], references: [id], onDelete: Restrict)
   reversedBy    LedgerJournalEntry? @relation("JournalReversal")
   lines         LedgerLine[]
 
   @@unique([paymentIntentId, journalCode])
   @@index([createdAt])
+  @@index([apiKeyId])
+  @@index([merchantId, createdAt])
 }
 
 /// Append-only journal lines — amount_sats > 0 enforced in SQL; no UPDATE/DELETE
@@ -736,17 +813,22 @@ model Subscription {
   graceEndsAt         DateTime?
   cancelledAt         DateTime?
   metadata            Json?
+  apiKeyId            String?
+  apiKeyLabel         String?
+  apiKeyBusinessName  String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
   merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   plan     BillingPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
   mandate  PaymentMandate?  @relation(fields: [mandateId], references: [id], onDelete: SetNull)
+  apiKey   ApiKey?          @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   cycles   SubscriptionCycle[]
 
   @@index([merchantId, status])
   @@index([nextBillingAt])
   @@index([mandateId])
+  @@index([apiKeyId])
 }
 
 model SubscriptionCycle {
@@ -791,16 +873,21 @@ model InstallmentPlan {
   version           Int                   @default(0)
   idempotencyKey    String
   metadata          Json?
+  apiKeyId           String?
+  apiKeyLabel        String?
+  apiKeyBusinessName String?
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 
   merchant  Merchant             @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   plan      BillingPlan?         @relation(fields: [planId], references: [id], onDelete: SetNull)
+  apiKey    ApiKey?              @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   payments  InstallmentPayment[]
 
   @@unique([merchantId, idempotencyKey])
   @@index([merchantId, status])
   @@index([expiresAt])
+  @@index([apiKeyId])
 }
 
 model InstallmentPayment {

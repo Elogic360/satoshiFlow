@@ -108,6 +108,7 @@ def test_payments_namespace_methods_call_public_rest_only() -> None:
         assert created["id"] == "pay_1"
         assert client.payments.get("pay_1")["id"] == "pay_1"
         assert client.payments.list({"limit": 10}) == {"data": [], "next_cursor": None}
+        assert client.payments.list({"api_key_id": "key_1"}) == {"data": [], "next_cursor": None}
         assert client.payments.cancel("pay_1")["status"] == "FAILED"
         assert client.payments.get_bitcoin_pay_to_many("pay_1")["bip21_splits_outputs"] is False
         assert client.payments.verify_bitcoin_psbt("pay_1", {"psbt": "cHNidP"})["ok"] is True
@@ -122,6 +123,7 @@ def test_payments_namespace_methods_call_public_rest_only() -> None:
     )
     assert request_header(create_call, "Authorization") == "Bearer sf_test_abc"
     assert request_header(create_call, "Idempotency-key") == "sdk-1"
+    assert any("apiKeyId=key_1" in call.full_url for call in mock.calls)
     body = request_json(create_call)
     assert body == {"amountSats": "10000"}
     assert "idempotencyKey" not in body
