@@ -39,4 +39,27 @@ describe('LandingPage', () => {
     expect(screen.getByText(/\$10\.00 → 10,000 sats/i)).toBeInTheDocument();
     expect(screen.getByText(/Non-custodial: merchant node receives directly/i)).toBeInTheDocument();
   });
+
+  it('renders Satomoto Flow conduit lockups and previews the payment-confirmed burst', async () => {
+    const client = new DashboardApiClient('http://localhost:0');
+    const { container } = render(
+      <MemoryRouter>
+        <MockAuthProvider client={client} overrides={{ isAuthenticated: false, merchant: null, user: null }}>
+          <LandingPage />
+        </MockAuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Satomoto Flow home' })).toHaveAttribute('href', '/');
+    expect(container.querySelector('.landing-kicker')).toHaveTextContent('Satomoto Flow');
+    expect(container.querySelector('.landing-footer')).toHaveTextContent('Satomoto Flow');
+    expect(container.querySelectorAll('[data-variant="conduit"]')).toHaveLength(3);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Preview confirmation/i }));
+    expect(screen.getByRole('status')).toHaveTextContent(/Payment confirmed/i);
+
+    await user.click(container.querySelector('.landing-footer canvas') as HTMLCanvasElement);
+    expect(screen.getByRole('status')).toHaveTextContent(/Payment confirmed/i);
+  });
 });

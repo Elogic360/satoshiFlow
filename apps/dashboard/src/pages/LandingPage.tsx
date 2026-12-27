@@ -1,12 +1,91 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { getApiBaseUrl } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { PaymentModeFlow } from './landing/PaymentModeFlow.js';
 import { RoutingTopology3D } from './landing/RoutingTopology3D.js';
+import { SatomotoFlowLogo } from './landing/SatomotoFlowLogo.js';
 import { PAYMENT_MODES, type PaymentModeId } from './landing/paymentModes.js';
 import { useCountUp, useInView, usePrefersReducedMotion } from './landing/hooks.js';
 import './landing.css';
+
+const NAV_COMPRESS_DISTANCE = 180;
+
+function LandingNav({
+  heroRef,
+  burstTrigger,
+  onPaymentConfirmed,
+}: {
+  heroRef: RefObject<HTMLElement | null>;
+  burstTrigger: number;
+  onPaymentConfirmed: () => void;
+}) {
+  const auth = useAuth();
+  const navRef = useRef<HTMLElement | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [onDark, setOnDark] = useState(true);
+
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const next = Math.min(1, Math.max(0, window.scrollY / NAV_COMPRESS_DISTANCE));
+      setProgress(Math.round(next * 100) / 100);
+      const hero = heroRef.current;
+      const navHeight = navRef.current?.offsetHeight ?? 0;
+      setOnDark(hero ? hero.getBoundingClientRect().bottom > navHeight : false);
+    };
+    const onScroll = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(update);
+      }
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [heroRef]);
+
+  return (
+    <header
+      ref={navRef}
+      className={['landing-nav', onDark && 'is-on-dark', progress >= 1 && 'is-compact'].filter(Boolean).join(' ')}
+      style={{ '--nav-progress': progress } as CSSProperties}
+    >
+      <Link to="/" className="landing-brand" aria-label="Satomoto Flow home">
+        <SatomotoFlowLogo
+          variant="conduit"
+          size={38}
+          theme={onDark ? 'dark' : 'light'}
+          scrollProgress={progress}
+          burstTrigger={burstTrigger}
+          onPaymentConfirmed={onPaymentConfirmed}
+          className="landing-mark"
+        />
+      </Link>
+      <nav className="landing-nav-links" aria-label="Landing">
+        {auth.isAuthenticated ? (
+          <Link className="landing-btn landing-btn-primary" to="/dashboard">
+            Dashboard
+          </Link>
+        ) : (
+          <>
+            <Link className="landing-btn landing-btn-ghost" to="/login">
+              Sign In
+            </Link>
+            <Link className="landing-btn landing-btn-primary" to="/register">
+              Create Free Account
+            </Link>
+          </>
+        )}
+      </nav>
+    </header>
+  );
+}
 
 function RevealSection({
   id,
@@ -55,8 +134,11 @@ function MetricCounters() {
 }
 
 export function LandingPage() {
-  const auth = useAuth();
   const reducedMotion = usePrefersReducedMotion();
+  const heroRef = useRef<HTMLElement | null>(null);
+  const [settleTick, setSettleTick] = useState(0);
+  const [confirmedAt, setConfirmedAt] = useState<number | null>(null);
+  const handlePaymentConfirmed = useCallback(() => setConfirmedAt(Date.now()), []);
   const [modeId, setModeId] = useState<PaymentModeId>('checkout');
   const [sdkTab, setSdkTab] = useState<'js' | 'python'>('js');
   const [copied, setCopied] = useState(false);
@@ -106,6 +188,14 @@ payments = client.payments.list({"limit": 10})`,
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  useEffect(() => {
+    if (confirmedAt === null) {
+      return;
+    }
+    const timer = window.setTimeout(() => setConfirmedAt(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [confirmedAt]);
+
   const copySnippet = async () => {
     try {
       await navigator.clipboard.writeText(activeSnippet);
@@ -117,35 +207,42 @@ payments = client.payments.list({"limit": 10})`,
 
   return (
     <div className={`landing ${reducedMotion ? 'reduced-motion' : ''}`}>
-      <header className="landing-nav">
-        <Link to="/" className="landing-brand">
-          <span className="landing-mark" aria-hidden="true">
-            ₿
-          </span>
-          SatoshiFlow
-        </Link>
-        <nav className="landing-nav-links" aria-label="Landing">
-          {auth.isAuthenticated ? (
-            <Link className="landing-btn landing-btn-primary" to="/dashboard">
-              Dashboard
-            </Link>
-          ) : (
-            <>
-              <Link className="landing-btn landing-btn-ghost" to="/login">
-                Sign In
-              </Link>
-              <Link className="landing-btn landing-btn-primary" to="/register">
-                Create Free Account
-              </Link>
-            </>
-          )}
-        </nav>
-      </header>
+      <LandingNav heroRef={heroRef} burstTrigger={settleTick} onPaymentConfirmed={handlePaymentConfirmed} />
 
-      <section className="landing-hero">
+      <section className="landing-hero" ref={heroRef}>
         <div className="landing-hero-grid">
           <div className="landing-hero-inner">
-            <p className="landing-kicker">SatoshiFlow</p>
+            <div className="landing-hero-lockup">
+              <SatomotoFlowLogo
+                variant="conduit"
+                size={88}
+                theme="dark"
+                showWordmark={false}
+                burstTrigger={settleTick}
+                onPaymentConfirmed={handlePaymentConfirmed}
+                className="landing-hero-mark"
+              />
+              <p className="landing-kicker">
+                Satomoto <span>Flow</span>
+              </p>
+            </div>
+            <div className="hero-settle-demo">
+              <button
+                type="button"
+                className="hero-settle-btn"
+                onClick={() => setSettleTick((n) => n + 1)}
+                aria-describedby="hero-settle-status"
+              >
+                <span aria-hidden="true">⚡</span> Preview confirmation
+              </button>
+              <span
+                id="hero-settle-status"
+                className={`hero-settle-status ${confirmedAt !== null ? 'is-confirmed' : ''}`.trim()}
+                role="status"
+              >
+                {confirmedAt !== null ? 'Payment confirmed · 10,000 sats (illustrative)' : '$ ⇄ ₿ conduit idle'}
+              </span>
+            </div>
             <h1>Non-Custodial Bitcoin & Lightning Payment Infrastructure</h1>
             <p className="landing-hero-copy">
               $0 upfront, 0.5% flat live fee, zero custody. Watch-only descriptors, scoped macaroons, and merchant-direct
@@ -203,7 +300,7 @@ payments = client.payments.list({"limit": 10})`,
 
       <RevealSection id="architecture">
         <h2>Non-custodial architecture & security</h2>
-        <p className="landing-lead">SatoshiFlow orchestrates invoices and proofs. Keys and coins stay with the merchant.</p>
+        <p className="landing-lead">Satomoto Flow orchestrates invoices and proofs. Keys and coins stay with the merchant.</p>
         <div className="arch-grid">
           <article className="arch-item">
             <h3>xpub / descriptors</h3>
@@ -260,7 +357,10 @@ payments = client.payments.list({"limit": 10})`,
       </RevealSection>
 
       <footer className="landing-footer">
-        <div>SatoshiFlow · merchant-direct Bitcoin & Lightning</div>
+        <div className="landing-footer-brand">
+          <SatomotoFlowLogo variant="conduit" size={34} theme="light" onPaymentConfirmed={handlePaymentConfirmed} />
+          <span>merchant-direct Bitcoin & Lightning</span>
+        </div>
         <nav aria-label="Footer">
           <Link to="/login">Sign In</Link>
           <Link to="/register">Register</Link>

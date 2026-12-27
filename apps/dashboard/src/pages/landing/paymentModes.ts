@@ -32,7 +32,7 @@ export const PAYMENT_MODES: readonly PaymentMode[] = [
     merchantShare: '9,950 sats (99.5%)',
     feeShare: '50 sats (0.5%)',
     splitMath: '$10.00 → 10,000 sats → 9,950 merchant + 50 fee',
-    guarantee: 'Non-custodial: merchant node receives directly; SatoshiFlow never holds keys.',
+    guarantee: 'Non-custodial: merchant node receives directly; Satomoto Flow never holds keys.',
     nodes: [
       { id: 'customer', label: 'Customer $', kind: 'fiat' },
       { id: 'route', label: 'Atomic Split', kind: 'route' },
@@ -56,7 +56,7 @@ export const PAYMENT_MODES: readonly PaymentMode[] = [
     merchantShare: '99.5% per cycle',
     feeShare: '0.5% per cycle',
     splitMath: '$9.00 renewal → sats quote → 99.5% merchant + 0.5% fee channel',
-    guarantee: 'Mandate spends from the customer wallet; SatoshiFlow never custodies funds.',
+    guarantee: 'Mandate spends from the customer wallet; Satomoto Flow never custodies funds.',
     nodes: [
       { id: 'customer', label: 'Wallet $', kind: 'fiat' },
       { id: 'nwc', label: 'NWC NIP-47', kind: 'route' },
@@ -98,7 +98,7 @@ export const PAYMENT_MODES: readonly PaymentMode[] = [
     title: 'L402 Micro-Credits',
     blurb: 'Prepaid millisatoshi balances for metered APIs.',
     detail:
-      'Issue L402 challenges, top up prepaid accounts in sats, and debit usage in msats. Balances stay merchant-scoped and never require SatoshiFlow to hold customer keys.',
+      'Issue L402 challenges, top up prepaid accounts in sats, and debit usage in msats. Balances stay merchant-scoped and never require Satomoto Flow to hold customer keys.',
     fiatLabel: '$0.10 top-up',
     cryptoLabel: 'msat ledger',
     merchantShare: 'merchant-scoped',
