@@ -760,10 +760,13 @@ describe('@satoshiflow/sdk-js', () => {
       if (url.includes('/v1/plans') && init?.method === 'POST') {
         return new Response(JSON.stringify(billingPlan), { status: 201 });
       }
-      if (url.includes('/v1/mandates') && init?.method === 'POST') {
+      if (url.endsWith('/v1/mandates') && init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
         expect(body.nwcUri).toBeTruthy();
         return new Response(JSON.stringify(mandate), { status: 201 });
+      }
+      if (url.endsWith('/v1/mandates') && (init?.method ?? 'GET') === 'GET') {
+        return new Response(JSON.stringify({ data: [mandate] }), { status: 200 });
       }
       if (url.includes('/v1/subscriptions') && init?.method === 'POST') {
         return new Response(
@@ -838,6 +841,9 @@ describe('@satoshiflow/sdk-js', () => {
     });
     expect(createdMandate.nwc_pubkey_hint).toBeTruthy();
     expect(JSON.stringify(createdMandate)).not.toMatch(/nwcUri|secret/i);
+
+    const listedMandates = await client.mandates.list();
+    expect(listedMandates.data[0]?.id).toBe('mdt_1');
 
     await client.subscriptions.create({
       planId: 'plan_1',

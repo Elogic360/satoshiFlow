@@ -13,6 +13,13 @@ export class MandatesResource {
     });
   }
 
+  async list(): Promise<{ data: Mandate[] }> {
+    return this.http.request<{ data: Mandate[] }>({
+      method: 'GET',
+      path: '/v1/mandates',
+    });
+  }
+
   async get(id: string): Promise<Mandate> {
     return this.http.request<Mandate>({
       method: 'GET',

@@ -381,6 +381,33 @@ describe('Fastify API integration (inject)', () => {
     expect(wh.json()).toHaveProperty('secret');
   });
 
+  it('lists NWC mandates without secret material', async () => {
+    const owner = await registerOwner('mandate-list');
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/mandates',
+      headers: { authorization: `Bearer ${owner.tokens.accessToken}` },
+      payload: {
+        customerRef: 'cust_list',
+        nwcUri:
+          'nostr+walletconnect://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb?relay=wss%3A%2F%2Frelay.test&secret=testsecretvalue99999',
+        maxAmountMsat: '1000000',
+        period: 'MONTHLY',
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const listed = await app.inject({
+      method: 'GET',
+      url: '/v1/mandates',
+      headers: { authorization: `Bearer ${owner.tokens.accessToken}` },
+    });
+    expect(listed.statusCode).toBe(200);
+    const body = listed.json() as { data: Array<{ id: string }> };
+    expect(body.data).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toContain('testsecretvalue99999');
+    expect(JSON.stringify(body)).not.toContain('nostr+walletconnect');
+  });
+
   it('lists ledger entries as read-only merchant view', async () => {
     const owner = await registerOwner('ledger-merchant');
     await store.appendLedgerJournal({

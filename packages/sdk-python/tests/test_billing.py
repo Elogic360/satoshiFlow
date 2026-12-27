@@ -31,6 +31,27 @@ def test_billing_namespaces_hit_public_paths():
                     "updated_at": "2026-12-25T00:00:00.000Z",
                 },
             )
+        if path == "/v1/mandates" and method == "GET":
+            return FakeResponse(
+                200,
+                {
+                    "data": [
+                        {
+                            "id": "mdt_1",
+                            "customer_ref": "cust",
+                            "nwc_pubkey_hint": "aa",
+                            "max_amount_msat": "1000000",
+                            "period": "MONTHLY",
+                            "spent_msat_in_period": "0",
+                            "status": "ACTIVE",
+                            "expires_at": None,
+                            "metadata": None,
+                            "created_at": "2026-12-25T00:00:00.000Z",
+                            "updated_at": "2026-12-25T00:00:00.000Z",
+                        }
+                    ]
+                },
+            )
         if path == "/v1/mandates" and method == "POST":
             return FakeResponse(
                 201,
@@ -79,6 +100,8 @@ def test_billing_namespaces_hit_public_paths():
         }
     )
     assert "nwcUri" not in str(mandate)
+    listed = client.mandates.list()
+    assert listed["data"][0]["id"] == "mdt_1"
     client.subscriptions.create({"planId": "plan_1", "customerRef": "cust"})
     client.installment_plans.create(
         {"customerRef": "cust", "targetAmountMinor": "1000", "currency": "USD"}

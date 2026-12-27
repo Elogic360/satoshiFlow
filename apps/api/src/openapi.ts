@@ -1243,6 +1243,32 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             },
           },
         },
+        get: {
+          tags: ['Mandates'],
+          summary: 'List NWC spending mandates (public fields only)',
+          operationId: 'listMandates',
+          security: bearerSecurity,
+          responses: {
+            '200': {
+              description: 'Mandates for the authenticated merchant',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/Mandate' },
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       '/v1/mandates/{id}': {
         get: {

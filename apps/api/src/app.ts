@@ -949,6 +949,13 @@ export async function buildApp(
     return reply.status(201).send(mandate);
   });
 
+  app.get('/v1/mandates', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const data = await mandates.list(request.auth!.merchantId);
+    return { data };
+  });
+
   app.get('/v1/mandates/:id', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {

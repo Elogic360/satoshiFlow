@@ -102,6 +102,15 @@ export class MandateService {
     return response;
   }
 
+  async list(merchantId: string): Promise<MandateResponse[]> {
+    const mandates = await this.store.listMandates(merchantId);
+    return mandates.map((mandate) => {
+      const response = toMandateResponse(mandate);
+      assertNoSecretLeak(response);
+      return response;
+    });
+  }
+
   async revoke(merchantId: string, id: string): Promise<MandateResponse> {
     return this.setStatus(merchantId, id, 'REVOKED', 'mandate.revoked');
   }
