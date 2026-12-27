@@ -122,39 +122,20 @@ export class PaymentService {
       this.options.requiredConfirmations ?? 1,
     );
 
-    let feeObligationId: string | null = null;
-    let feePaymentStatus = 'PENDING';
-    if (
+    // Persist PaymentIntent BEFORE FeeObligation so Postgres FK
+    // FeeObligation_paymentIntentId_fkey never fails on MERCHANT_PAID_PERIODIC.
+    const needsFeeObligation =
       ((plan.kind === 'MERCHANT_PAID_PERIODIC' && plan.feeSats > 0n) || lightningPeriodic) &&
-      !lightningDualCustomerPays
-    ) {
-      const obligation = await this.store.createFeeObligation({
-        id: createPrefixedId('fob'),
-        merchantId,
-        paymentIntentId: paymentId,
-        amountSats: plan.feeSats,
-        feeMsats,
-        status: 'OPEN',
-        reason: resolveObligationReason(plan.reason, input),
-        dueAt: null,
-        paidAt: null,
-        apiKeyId: attribution.apiKeyId,
-        apiKeyLabel: attribution.apiKeyLabel,
-        apiKeyBusinessName: attribution.apiKeyBusinessName,
-      });
-      feeObligationId = obligation.id;
-      feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
-      metrics.recordFeeObligation('accrued');
-    }
+      !lightningDualCustomerPays;
 
     const now = new Date();
     const expiresAt = quoteExpiresAt ?? new Date(now.getTime() + 30 * 60 * 1000);
     const checkoutUrl = `${this.options.checkoutBaseUrl.replace(/\/$/, '')}/pay/${paymentId}`;
 
-    let record = await this.store.createPayment({
+    const paymentInput = {
       id: paymentId,
       merchantId,
-      status: 'PAYMENT_READY',
+      status: 'PAYMENT_READY' as const,
       rail: input.railPreference,
       feeMode: input.feeMode,
       lightningFeeStrategy: input.lightningFeeStrategy,
@@ -164,9 +145,9 @@ export class PaymentService {
       feeBps: plan.feeBps,
       feeMsats,
       requiredConfirmations,
-      merchantPaymentStatus: 'PENDING',
-      feePaymentStatus,
-      settlementStatus: 'PAYMENT_READY',
+      merchantPaymentStatus: 'PENDING' as const,
+      feePaymentStatus: 'PENDING' as const,
+      settlementStatus: 'PAYMENT_READY' as const,
       fiatAmountMinor,
       fiatCurrency: input.currency.toUpperCase(),
       exchangeRateMinorPerBtc,
@@ -183,7 +164,7 @@ export class PaymentService {
       planKind: plan.kind,
       feeBelowDust: plan.feeBelowDust,
       dustThresholdSats: plan.dustThresholdSats,
-      feeObligationId,
+      feeObligationId: null as string | null,
       merchantAddress: null,
       feeAddress: null,
       onchainUri: null,
@@ -196,7 +177,31 @@ export class PaymentService {
       apiKeyId: attribution.apiKeyId,
       apiKeyLabel: attribution.apiKeyLabel,
       apiKeyBusinessName: attribution.apiKeyBusinessName,
-    });
+    };
+
+    const feeObligationInput = needsFeeObligation
+      ? {
+          id: createPrefixedId('fob'),
+          merchantId,
+          paymentIntentId: paymentId,
+          amountSats: plan.feeSats,
+          feeMsats,
+          status: 'OPEN' as const,
+          reason: resolveObligationReason(plan.reason, input),
+          dueAt: null,
+          paidAt: null,
+          apiKeyId: attribution.apiKeyId,
+          apiKeyLabel: attribution.apiKeyLabel,
+          apiKeyBusinessName: attribution.apiKeyBusinessName,
+        }
+      : null;
+
+    let record = (
+      await this.store.createPaymentWithFeeObligation(paymentInput, feeObligationInput)
+    ).payment;
+    if (needsFeeObligation) {
+      metrics.recordFeeObligation('accrued');
+    }
 
     if (
       this.bitcoinRail &&
@@ -235,9 +240,13 @@ export class PaymentService {
     return toPaymentResponse(record);
   }
 
-  async get(merchantId: string, paymentId: string): Promise<PaymentResponse> {
+  async get(
+    merchantId: string,
+    paymentId: string,
+    options?: { apiKeyId?: string },
+  ): Promise<PaymentResponse> {
     const payment = await this.store.getPayment(merchantId, paymentId);
-    if (!payment) {
+    if (!payment || (options?.apiKeyId && payment.apiKeyId !== options.apiKeyId)) {
       throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Payment not found' });
     }
     const bitcoin = await this.store.getBitcoinAttempt(paymentId);
@@ -255,13 +264,17 @@ export class PaymentService {
     };
   }
 
-  async cancel(merchantId: string, paymentId: string): Promise<{
+  async cancel(
+    merchantId: string,
+    paymentId: string,
+    options?: { apiKeyId?: string },
+  ): Promise<{
     id: string;
     status: PaymentStatus;
     previous_status: PaymentStatus;
   }> {
     const payment = await this.store.getPayment(merchantId, paymentId);
-    if (!payment) {
+    if (!payment || (options?.apiKeyId && payment.apiKeyId !== options.apiKeyId)) {
       throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Payment not found' });
     }
     if (!canTransitionPayment(payment.status, 'FAILED')) {
