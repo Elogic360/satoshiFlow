@@ -139,8 +139,12 @@ export class InstallmentService {
     return response;
   }
 
-  async get(merchantId: string, id: string): Promise<InstallmentPlanResponse> {
-    const plan = await this.requirePlan(merchantId, id);
+  async get(
+    merchantId: string,
+    id: string,
+    options?: { apiKeyId?: string },
+  ): Promise<InstallmentPlanResponse> {
+    const plan = await this.requirePlan(merchantId, id, options?.apiKeyId);
     const payments = await this.store.listInstallmentPayments(plan.id);
     return toPlanResponse(plan, payments);
   }
@@ -166,12 +170,13 @@ export class InstallmentService {
     input: CreateInstallmentPaymentRequest,
     idempotencyKey: string,
     attribution?: ApiKeyAttributionFields,
+    options?: { apiKeyId?: string },
   ): Promise<{
     plan: InstallmentPlanResponse;
     installment_payment: InstallmentPaymentResponse;
     payment: unknown;
   }> {
-    const plan = await this.requirePlan(merchantId, planId);
+    const plan = await this.requirePlan(merchantId, planId, options?.apiKeyId);
     if (plan.status === 'COMPLETED' || plan.status === 'CANCELLED' || plan.status === 'EXPIRED') {
       throw new SatoshiFlowError({
         code: 'CONFLICT',
@@ -265,8 +270,9 @@ export class InstallmentService {
     merchantId: string,
     planId: string,
     input: RecordInstallmentSettlementRequest,
+    options?: { apiKeyId?: string },
   ): Promise<InstallmentPlanResponse> {
-    const plan = await this.requirePlan(merchantId, planId);
+    const plan = await this.requirePlan(merchantId, planId, options?.apiKeyId);
     if (plan.status === 'EXPIRED' || plan.status === 'CANCELLED') {
       throw new SatoshiFlowError({
         code: 'CONFLICT',
@@ -393,8 +399,12 @@ export class InstallmentService {
     return response;
   }
 
-  async cancel(merchantId: string, id: string): Promise<InstallmentPlanResponse> {
-    const plan = await this.requirePlan(merchantId, id);
+  async cancel(
+    merchantId: string,
+    id: string,
+    options?: { apiKeyId?: string },
+  ): Promise<InstallmentPlanResponse> {
+    const plan = await this.requirePlan(merchantId, id, options?.apiKeyId);
     if (plan.status === 'COMPLETED') {
       throw new SatoshiFlowError({
         code: 'CONFLICT',
@@ -421,8 +431,12 @@ export class InstallmentService {
     return response;
   }
 
-  async expirePlan(merchantId: string, id: string): Promise<InstallmentPlanResponse> {
-    const plan = await this.requirePlan(merchantId, id);
+  async expirePlan(
+    merchantId: string,
+    id: string,
+    options?: { apiKeyId?: string },
+  ): Promise<InstallmentPlanResponse> {
+    const plan = await this.requirePlan(merchantId, id, options?.apiKeyId);
     if (plan.status !== 'OPEN' && plan.status !== 'PARTIALLY_PAID') {
       return toPlanResponse(plan);
     }
@@ -540,9 +554,10 @@ export class InstallmentService {
   private async requirePlan(
     merchantId: string,
     id: string,
+    apiKeyId?: string,
   ): Promise<InstallmentPlanRecord> {
     const plan = await this.store.getInstallmentPlan(merchantId, id);
-    if (!plan) {
+    if (!plan || (apiKeyId && plan.apiKeyId !== apiKeyId)) {
       throw new SatoshiFlowError({
         code: 'NOT_FOUND',
         message: 'Installment plan not found',

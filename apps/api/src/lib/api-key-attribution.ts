@@ -59,3 +59,48 @@ export function attributionFromRecord(record: {
     apiKeyBusinessName: record.apiKeyBusinessName ?? null,
   };
 }
+
+/**
+ * List/filter scoping for business API keys vs dashboard JWT sessions.
+ * - API key Bearer: always force the caller's own apiKeyId (ignore foreign ?apiKeyId=).
+ * - Dashboard JWT: honor optional ?apiKeyId= filter across all businesses.
+ */
+export function resolveListApiKeyFilter(
+  auth: AuthContext,
+  queryApiKeyId?: string,
+): string | undefined {
+  if (auth.kind === 'api_key') {
+    return auth.apiKeyId;
+  }
+  return queryApiKeyId;
+}
+
+/**
+ * Viewer scope for single-resource GET/mutation isolation.
+ * Returns the caller's apiKeyId when authenticated via Business API key;
+ * undefined for dashboard JWT (sees all businesses for the merchant).
+ */
+export function resolveViewerApiKeyId(auth: AuthContext): string | undefined {
+  if (auth.kind === 'api_key') {
+    return auth.apiKeyId;
+  }
+  return undefined;
+}
+
+/**
+ * Enforce Business API-key isolation: another key's resource looks like 404.
+ */
+export function assertApiKeyResourceAccess(
+  auth: AuthContext,
+  resourceApiKeyId: string | null | undefined,
+): void {
+  if (auth.kind !== 'api_key') {
+    return;
+  }
+  if (!auth.apiKeyId || resourceApiKeyId !== auth.apiKeyId) {
+    throw new SatoshiFlowError({
+      code: 'NOT_FOUND',
+      message: 'Resource not found',
+    });
+  }
+}

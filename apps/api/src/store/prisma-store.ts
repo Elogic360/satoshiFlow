@@ -683,66 +683,167 @@ export class PrismaStore implements AppStore {
     },
   ): Promise<PaymentIntentRecord> {
     const created = await this.prisma.paymentIntent.create({
-      data: {
-        id: record.id,
-        merchantId: record.merchantId,
-        status: record.status,
-        rail: record.rail,
-        feeMode: record.feeMode,
-        lightningFeeStrategy: record.lightningFeeStrategy,
-        merchantAmountSats: record.merchantAmountSats,
-        feeAmountSats: record.feeAmountSats,
-        totalAmountSats: record.totalAmountSats,
-        feeBps: record.feeBps,
-        feeMsats: record.feeMsats ?? null,
-        requiredConfirmations: record.requiredConfirmations ?? 1,
-        merchantPaymentStatus: record.merchantPaymentStatus as
-          | 'PENDING'
-          | 'DETECTED'
-          | 'CONFIRMING'
-          | 'SETTLED'
-          | 'FAILED'
-          | 'FEE_OBLIGATION_RECORDED'
-          | 'SKIPPED',
-        feePaymentStatus: record.feePaymentStatus as
-          | 'PENDING'
-          | 'DETECTED'
-          | 'CONFIRMING'
-          | 'SETTLED'
-          | 'FAILED'
-          | 'FEE_OBLIGATION_RECORDED'
-          | 'SKIPPED',
-        settlementStatus: record.settlementStatus,
-        fiatAmountMinor: record.fiatAmountMinor,
-        fiatCurrency: record.fiatCurrency,
-        exchangeRateMinorPerBtc: record.exchangeRateMinorPerBtc,
-        quoteId: record.quoteId,
-        quoteExpiresAt: record.quoteExpiresAt,
-        idempotencyKey: record.idempotencyKey,
-        externalOrderId: record.externalOrderId,
-        metadata: toInputJson(record.metadata) ?? Prisma.JsonNull,
-        checkoutUrl: record.checkoutUrl,
-        expiresAt: record.expiresAt,
-        planKind: record.planKind,
-        feeBelowDust: record.feeBelowDust,
-        dustThresholdSats: record.dustThresholdSats,
-        feeObligationId: record.feeObligationId,
-        merchantAddress: record.merchantAddress,
-        feeAddress: record.feeAddress,
-        onchainUri: record.onchainUri,
-        lightningMerchantInvoice: record.lightningMerchantInvoice,
-        lightningFeeInvoice: record.lightningFeeInvoice,
-        lightningMerchantPaymentHash: record.lightningMerchantPaymentHash,
-        lightningFeePaymentHash: record.lightningFeePaymentHash,
-        lightningMerchantNodePubkey: record.lightningMerchantNodePubkey,
-        lightningFeeNodePubkey: record.lightningFeeNodePubkey,
-        apiKeyId: record.apiKeyId ?? null,
-        apiKeyLabel: record.apiKeyLabel ?? null,
-        apiKeyBusinessName: record.apiKeyBusinessName ?? null,
-      },
+      data: this.buildPaymentCreateData(record),
       include: PAYMENT_ATTEMPT_INCLUDE,
     });
     return mapPaymentIntent(created);
+  }
+
+  async createPaymentWithFeeObligation(
+    payment: Omit<
+      PaymentIntentRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'requiredConfirmations'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
+      feeMsats?: bigint | null;
+      requiredConfirmations?: number;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
+    feeObligation: (Omit<
+      FeeObligationRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'settlementPaymentHash'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
+      feeMsats?: bigint | null;
+      settlementPaymentHash?: string | null;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    }) | null,
+  ): Promise<{ payment: PaymentIntentRecord; feeObligation: FeeObligationRecord | null }> {
+    return this.prisma.$transaction(async (tx) => {
+      // PaymentIntent row first — required by FeeObligation_paymentIntentId_fkey.
+      const createdPayment = await tx.paymentIntent.create({
+        data: this.buildPaymentCreateData(payment),
+        include: PAYMENT_ATTEMPT_INCLUDE,
+      });
+
+      if (!feeObligation) {
+        return { payment: mapPaymentIntent(createdPayment), feeObligation: null };
+      }
+
+      const createdObligation = await tx.feeObligation.create({
+        data: {
+          id: feeObligation.id,
+          merchantId: feeObligation.merchantId,
+          paymentIntentId: createdPayment.id,
+          amountSats: feeObligation.amountSats,
+          feeMsats: feeObligation.feeMsats ?? null,
+          status: feeObligation.status,
+          reason: feeObligation.reason,
+          dueAt: feeObligation.dueAt,
+          paidAt: feeObligation.paidAt,
+          settlementPaymentHash: feeObligation.settlementPaymentHash ?? null,
+          invoiceRef: feeObligation.settlementPaymentHash ?? null,
+          apiKeyId: feeObligation.apiKeyId ?? null,
+          apiKeyLabel: feeObligation.apiKeyLabel ?? null,
+          apiKeyBusinessName: feeObligation.apiKeyBusinessName ?? null,
+        },
+      });
+
+      const linked = await tx.paymentIntent.update({
+        where: { id: createdPayment.id },
+        data: {
+          feeObligationId: createdObligation.id,
+          feePaymentStatus: 'FEE_OBLIGATION_RECORDED',
+        },
+        include: PAYMENT_ATTEMPT_INCLUDE,
+      });
+
+      return {
+        payment: mapPaymentIntent(linked),
+        feeObligation: mapFeeObligation(createdObligation),
+      };
+    });
+  }
+
+  private buildPaymentCreateData(
+    record: Omit<
+      PaymentIntentRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'requiredConfirmations'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
+      feeMsats?: bigint | null;
+      requiredConfirmations?: number;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
+  ) {
+    return {
+      id: record.id,
+      merchantId: record.merchantId,
+      status: record.status,
+      rail: record.rail,
+      feeMode: record.feeMode,
+      lightningFeeStrategy: record.lightningFeeStrategy,
+      merchantAmountSats: record.merchantAmountSats,
+      feeAmountSats: record.feeAmountSats,
+      totalAmountSats: record.totalAmountSats,
+      feeBps: record.feeBps,
+      feeMsats: record.feeMsats ?? null,
+      requiredConfirmations: record.requiredConfirmations ?? 1,
+      merchantPaymentStatus: record.merchantPaymentStatus as
+        | 'PENDING'
+        | 'DETECTED'
+        | 'CONFIRMING'
+        | 'SETTLED'
+        | 'FAILED'
+        | 'FEE_OBLIGATION_RECORDED'
+        | 'SKIPPED',
+      feePaymentStatus: record.feePaymentStatus as
+        | 'PENDING'
+        | 'DETECTED'
+        | 'CONFIRMING'
+        | 'SETTLED'
+        | 'FAILED'
+        | 'FEE_OBLIGATION_RECORDED'
+        | 'SKIPPED',
+      settlementStatus: record.settlementStatus,
+      fiatAmountMinor: record.fiatAmountMinor,
+      fiatCurrency: record.fiatCurrency,
+      exchangeRateMinorPerBtc: record.exchangeRateMinorPerBtc,
+      quoteId: record.quoteId,
+      quoteExpiresAt: record.quoteExpiresAt,
+      idempotencyKey: record.idempotencyKey,
+      externalOrderId: record.externalOrderId,
+      metadata: toInputJson(record.metadata) ?? Prisma.JsonNull,
+      checkoutUrl: record.checkoutUrl,
+      expiresAt: record.expiresAt,
+      planKind: record.planKind,
+      feeBelowDust: record.feeBelowDust,
+      dustThresholdSats: record.dustThresholdSats,
+      feeObligationId: record.feeObligationId,
+      merchantAddress: record.merchantAddress,
+      feeAddress: record.feeAddress,
+      onchainUri: record.onchainUri,
+      lightningMerchantInvoice: record.lightningMerchantInvoice,
+      lightningFeeInvoice: record.lightningFeeInvoice,
+      lightningMerchantPaymentHash: record.lightningMerchantPaymentHash,
+      lightningFeePaymentHash: record.lightningFeePaymentHash,
+      lightningMerchantNodePubkey: record.lightningMerchantNodePubkey,
+      lightningFeeNodePubkey: record.lightningFeeNodePubkey,
+      apiKeyId: record.apiKeyId ?? null,
+      apiKeyLabel: record.apiKeyLabel ?? null,
+      apiKeyBusinessName: record.apiKeyBusinessName ?? null,
+    };
   }
 
   async getPayment(merchantId: string, paymentId: string): Promise<PaymentIntentRecord | null> {

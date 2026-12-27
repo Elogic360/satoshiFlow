@@ -478,6 +478,44 @@ export interface AppStore {
       apiKeyBusinessName?: string | null;
     },
   ): Promise<PaymentIntentRecord>;
+  /**
+   * Persist PaymentIntent first, then optional FeeObligation (and link them).
+   * PrismaStore runs this in a single transaction so FeeObligation_paymentIntentId_fkey holds.
+   */
+  createPaymentWithFeeObligation(
+    payment: Omit<
+      PaymentIntentRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'requiredConfirmations'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
+      feeMsats?: bigint | null;
+      requiredConfirmations?: number;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
+    feeObligation: (Omit<
+      FeeObligationRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'settlementPaymentHash'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
+      feeMsats?: bigint | null;
+      settlementPaymentHash?: string | null;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    }) | null,
+  ): Promise<{ payment: PaymentIntentRecord; feeObligation: FeeObligationRecord | null }>;
   getPayment(merchantId: string, paymentId: string): Promise<PaymentIntentRecord | null>;
   getPaymentById(paymentId: string): Promise<PaymentIntentRecord | null>;
   getPaymentByIdempotency(

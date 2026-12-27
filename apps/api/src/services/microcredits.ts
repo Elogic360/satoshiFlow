@@ -82,8 +82,12 @@ export class MicroCreditService {
     return accounts.map((account) => toAccountResponse(account));
   }
 
-  async getAccount(merchantId: string, accountId: string): Promise<MicroCreditAccountResponse> {
-    const account = await this.requireAccount(merchantId, accountId);
+  async getAccount(
+    merchantId: string,
+    accountId: string,
+    options?: { apiKeyId?: string },
+  ): Promise<MicroCreditAccountResponse> {
+    const account = await this.requireAccount(merchantId, accountId, options?.apiKeyId);
     const entries = await this.store.listMicroCreditEntries(account.id, 20);
     return toAccountResponse(account, entries);
   }
@@ -98,8 +102,9 @@ export class MicroCreditService {
     input: CreateMicroCreditTopupRequest,
     idempotencyKey: string,
     attribution?: ApiKeyAttributionFields,
+    options?: { apiKeyId?: string },
   ): Promise<MicroCreditTopupResponse> {
-    const account = await this.requireAccount(merchantId, accountId);
+    const account = await this.requireAccount(merchantId, accountId, options?.apiKeyId);
     const amountSats = BigInt(input.amountSats);
     const amountMsats = satsToMsats(amountSats);
 
@@ -150,9 +155,10 @@ export class MicroCreditService {
     accountId: string,
     input: DebitMicroCreditRequest,
     idempotencyKey: string,
+    options?: { apiKeyId?: string },
   ): Promise<MicroCreditDebitResponse> {
     const amountMsats = BigInt(input.amountMsats);
-    const account = await this.requireAccount(merchantId, accountId);
+    const account = await this.requireAccount(merchantId, accountId, options?.apiKeyId);
 
     const result = await this.store.debitMicroCredit({
       merchantId,
@@ -195,9 +201,10 @@ export class MicroCreditService {
   private async requireAccount(
     merchantId: string,
     accountId: string,
+    apiKeyId?: string,
   ): Promise<MicroCreditAccountRecord> {
     const account = await this.store.getMicroCreditAccount(merchantId, accountId);
-    if (!account) {
+    if (!account || (apiKeyId && account.apiKeyId !== apiKeyId)) {
       throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Micro-credit account not found' });
     }
     return account;
