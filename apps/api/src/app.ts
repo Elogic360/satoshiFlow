@@ -192,12 +192,15 @@ export async function buildApp(
     options.lightningFeeNode !== undefined
       ? options.lightningFeeNode
       : resolveFeeNodeFromEnv(config);
+  const merchantTlsCertPem = readOptionalTlsCertPem(config.env.LND_TLS_CERT_PATH);
   const lightningRail = new LightningRailService(store, {
     feeNode,
     encryptionKey,
     invoiceExpirySeconds: 3600,
     watchQueue: options.lightningWatchQueue ?? null,
     labMerchantNode: options.lightningMerchantNode ?? null,
+    ...(merchantTlsCertPem !== undefined ? { tlsCertPem: merchantTlsCertPem } : {}),
+    rejectUnauthorized: config.env.LND_TLS_REJECT_UNAUTHORIZED,
   });
 
   const payments = new PaymentService(
@@ -1011,12 +1014,33 @@ export async function buildApp(
       return;
     }
     const body = createInstallmentPlanSchema.parse(request.body);
-    const plan = await installments.create(
-      request.auth!.merchantId,
-      body,
-      request.idempotencyKey!,
-    );
-    return reply.status(201).send(plan);
+    const merchantId = request.auth!.merchantId;
+    const scope = `merchant:${merchantId}:installment-plans`;
+    const lockKey = `${scope}:${request.idempotencyKey!}`;
+    const outcome = await store.runExclusive(lockKey, async () => {
+      const existing = await store.getIdempotency(scope, request.idempotencyKey!);
+      if (existing) {
+        if (existing.requestHash !== request.idempotencyRequestHash) {
+          throw new SatoshiFlowError({
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'Idempotency-Key reused with a different request payload',
+            statusCode: 409,
+          });
+        }
+        return { statusCode: existing.statusCode, body: existing.responseJson };
+      }
+      const plan = await installments.create(merchantId, body, request.idempotencyKey!);
+      await store.putIdempotency({
+        scope,
+        key: request.idempotencyKey!,
+        requestHash: request.idempotencyRequestHash!,
+        responseJson: plan,
+        statusCode: 201,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      });
+      return { statusCode: 201, body: plan };
+    });
+    return reply.status(outcome.statusCode).send(outcome.body);
   });
 
   app.get('/v1/installment-plans', {
@@ -1051,13 +1075,38 @@ export async function buildApp(
     }
     const { id } = request.params as { id: string };
     const body = createInstallmentPaymentSchema.parse(request.body);
-    const result = await installments.createPartialPayment(
-      request.auth!.merchantId,
-      id,
-      body,
-      request.idempotencyKey!,
-    );
-    return reply.status(201).send(result);
+    const merchantId = request.auth!.merchantId;
+    const scope = `merchant:${merchantId}:installment-payments`;
+    const lockKey = `${scope}:${request.idempotencyKey!}`;
+    const outcome = await store.runExclusive(lockKey, async () => {
+      const existing = await store.getIdempotency(scope, request.idempotencyKey!);
+      if (existing) {
+        if (existing.requestHash !== request.idempotencyRequestHash) {
+          throw new SatoshiFlowError({
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'Idempotency-Key reused with a different request payload',
+            statusCode: 409,
+          });
+        }
+        return { statusCode: existing.statusCode, body: existing.responseJson };
+      }
+      const result = await installments.createPartialPayment(
+        merchantId,
+        id,
+        body,
+        request.idempotencyKey!,
+      );
+      await store.putIdempotency({
+        scope,
+        key: request.idempotencyKey!,
+        requestHash: request.idempotencyRequestHash!,
+        responseJson: result,
+        statusCode: 201,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      });
+      return { statusCode: 201, body: result };
+    });
+    return reply.status(outcome.statusCode).send(outcome.body);
   });
 
   app.post('/v1/installment-plans/:id/settle', {
@@ -1325,14 +1374,7 @@ function resolveFeeNodeFromEnv(config: AppConfig): LightningNodeClient | null {
     return null;
   }
 
-  let tlsCertPem: string | undefined;
-  if (config.env.LND_TLS_CERT_PATH) {
-    try {
-      tlsCertPem = readFileSync(config.env.LND_TLS_CERT_PATH, 'utf8');
-    } catch {
-      tlsCertPem = undefined;
-    }
-  }
+  const tlsCertPem = readOptionalTlsCertPem(config.env.LND_TLS_CERT_PATH);
 
   return buildLndNodeClient({
     endpoint: restUrl,
@@ -1341,6 +1383,22 @@ function resolveFeeNodeFromEnv(config: AppConfig): LightningNodeClient | null {
     rejectUnauthorized: config.env.LND_TLS_REJECT_UNAUTHORIZED,
     label: 'satoshiflow-fee-invoice.macaroon',
   });
+}
+
+/** Load LND TLS CA PEM when configured; fail loudly if the path is unreadable. */
+function readOptionalTlsCertPem(certPath: string | undefined): string | undefined {
+  if (!certPath) {
+    return undefined;
+  }
+  try {
+    return readFileSync(certPath, 'utf8');
+  } catch (error) {
+    throw new Error(
+      `LND_TLS_CERT_PATH is set but unreadable (${certPath}): ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }
 
 function walletPublic(wallet: Awaited<ReturnType<AppStore['upsertWalletConfig']>>) {

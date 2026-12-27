@@ -333,7 +333,7 @@ export class BitcoinRailService {
             requiredConfirmations,
           },
           {
-            jobId: `onchain:${result.txid}`,
+            jobId: `onchain-${result.txid}`,
             repeat: { every: 5_000 },
             removeOnComplete: true,
             removeOnFail: 100,

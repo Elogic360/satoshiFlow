@@ -106,8 +106,11 @@ function idempotencyScope(merchantId: string, request: FastifyRequest): string {
   if (path.includes('/microcredits/')) {
     return `merchant:${merchantId}:microcredits`;
   }
+  if (path.includes('/installment-plans') && path.includes('/payments')) {
+    return `merchant:${merchantId}:installment-payments`;
+  }
   if (path.includes('/installment-plans')) {
-    return `merchant:${merchantId}:installments`;
+    return `merchant:${merchantId}:installment-plans`;
   }
   if (path.includes('/subscriptions')) {
     return `merchant:${merchantId}:subscriptions`;

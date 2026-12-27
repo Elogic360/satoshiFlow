@@ -167,7 +167,7 @@ export class OutboxWriter {
               : (getCorrelationId() ?? generateRequestId()),
         },
         {
-          jobId: `${updated.id}:replay:${Date.now()}`,
+          jobId: `${updated.id}-replay-${Date.now()}`,
           attempts: 8,
           backoff: { type: 'exponential', delay: 2000 },
           removeOnComplete: 1000,
