@@ -80,14 +80,24 @@ function serializeBucket(bucket: BucketTotals) {
 export class ReconciliationByApiKeyService {
   constructor(private readonly store: AppStore) {}
 
-  async summarize(merchantId: string): Promise<ReconciliationByApiKeyResponse> {
+  async summarize(
+    merchantId: string,
+    apiKeyId?: string,
+  ): Promise<ReconciliationByApiKeyResponse> {
     const [keys, payments, obligations] = await Promise.all([
       this.store.listApiKeys(merchantId),
       this.store.listSettledPaymentsForReconciliation(merchantId),
       this.store.listFeeObligations(merchantId),
     ]);
+    const scopedKeys = apiKeyId ? keys.filter((key) => key.id === apiKeyId) : keys;
+    const scopedPayments = apiKeyId
+      ? payments.filter((payment) => payment.apiKeyId === apiKeyId)
+      : payments;
+    const scopedObligations = apiKeyId
+      ? obligations.filter((obligation) => obligation.apiKeyId === apiKeyId)
+      : obligations;
 
-    const keysById = new Map(keys.map((key) => [key.id, key]));
+    const keysById = new Map(scopedKeys.map((key) => [key.id, key]));
     const buckets = new Map<string, BucketTotals>();
 
     const bucketFor = (apiKeyId: string | null): BucketTotals => {
@@ -101,17 +111,17 @@ export class ReconciliationByApiKeyService {
       return created;
     };
 
-    for (const key of keys) {
+    for (const key of scopedKeys) {
       bucketFor(key.id);
     }
 
     const paidObligationPaymentIds = new Set(
-      obligations
+      scopedObligations
         .filter((obligation) => obligation.status === 'PAID' && obligation.paymentIntentId)
         .map((obligation) => obligation.paymentIntentId as string),
     );
 
-    for (const payment of payments) {
+    for (const payment of scopedPayments) {
       if (!SETTLED_PAYMENT_STATUSES.has(payment.status)) {
         continue;
       }
@@ -130,7 +140,7 @@ export class ReconciliationByApiKeyService {
       }
     }
 
-    for (const obligation of obligations) {
+    for (const obligation of scopedObligations) {
       const bucket = bucketFor(obligation.apiKeyId);
       if (!bucket.label && obligation.apiKeyLabel) {
         bucket.label = obligation.apiKeyLabel;

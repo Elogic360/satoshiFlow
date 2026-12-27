@@ -949,6 +949,39 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         },
       },
       '/v1/microcredits/accounts': {
+        get: {
+          tags: ['Micro Credits'],
+          summary: 'List merchant micro-credit accounts',
+          operationId: 'listMicroCreditAccounts',
+          security: bearerSecurity,
+          parameters: [
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Micro-credit accounts',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/MicroCreditAccount' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         post: {
           tags: ['Micro Credits'],
           summary: 'Create or retrieve a customer micro-credit account',
@@ -1853,6 +1886,14 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           summary: 'Per-business reconciliation totals grouped by API key',
           operationId: 'getReconciliationByApiKey',
           security: bearerSecurity,
+          parameters: [
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
           responses: {
             '200': {
               description: 'Per-key and all-businesses settlement totals',
@@ -1866,6 +1907,39 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         },
       },
       '/v1/reconciliation/runs': {
+        get: {
+          tags: ['Reconciliation'],
+          summary: 'List reconciliation runs for the authenticated merchant',
+          operationId: 'listReconciliationRuns',
+          security: bearerSecurity,
+          parameters: [
+            {
+              name: 'apiKeyId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Reconciliation runs',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/ReconciliationRunResponse' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         post: {
           tags: ['Reconciliation'],
           summary: 'Create reconciliation run (OWNER|ADMIN|FINANCE or ledger:read key)',

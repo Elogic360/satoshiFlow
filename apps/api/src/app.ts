@@ -15,6 +15,7 @@ import {
 } from '@satoshiflow/observability';
 import { timingSafeEqual } from 'node:crypto';
 import {
+  apiKeyIdQuerySchema,
   createApiKeyRequestSchema,
   createBillingPlanSchema,
   createInstallmentPaymentSchema,
@@ -839,6 +840,17 @@ export async function buildApp(
     return reply.status(201).send(account);
   });
 
+  app.get('/v1/microcredits/accounts', {
+    preHandler: [app.authenticate, app.requireScope('payments:read')],
+  }, async (request) => {
+    const query = apiKeyIdQuerySchema.parse(request.query);
+    const data = await microcredits.listAccounts(
+      request.auth!.merchantId,
+      query.apiKeyId ? { apiKeyId: query.apiKeyId } : undefined,
+    );
+    return { data };
+  });
+
   app.get('/v1/microcredits/accounts/:id', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
@@ -1296,11 +1308,36 @@ export async function buildApp(
     return reply.status(201).send(reconciliationPublic(result.run, result.discrepancies));
   });
 
+  app.get('/v1/reconciliation/runs', {
+    preHandler: [app.authenticate, app.requireScope('ledger:read')],
+  }, async (request) => {
+    assertFinanceRole(request.auth?.role);
+    const query = apiKeyIdQuerySchema.parse(request.query);
+    const runs = await store.listReconciliationRuns(request.auth!.merchantId);
+    const filtered = query.apiKeyId
+      ? runs.filter((run) => {
+          const summary = run.summary as { apiKeyId?: string | null } | null;
+          return summary?.apiKeyId === query.apiKeyId;
+        })
+      : runs;
+    const data = await Promise.all(
+      filtered.map(async (run) => {
+        const discrepancies = await store.listReconciliationDiscrepancies(run.id);
+        return reconciliationPublic(run, discrepancies);
+      }),
+    );
+    return { data };
+  });
+
   app.get('/v1/reconciliation/by-api-key', {
     preHandler: [app.authenticate, app.requireScope('ledger:read')],
   }, async (request) => {
     assertFinanceRole(request.auth?.role);
-    return reconciliationByApiKey.summarize(request.auth!.merchantId);
+    const query = apiKeyIdQuerySchema.parse(request.query);
+    return reconciliationByApiKey.summarize(
+      request.auth!.merchantId,
+      query.apiKeyId,
+    );
   });
 
   app.get('/v1/reconciliation/runs/:id', {

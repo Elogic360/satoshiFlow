@@ -74,6 +74,14 @@ export class MicroCreditService {
     return toAccountResponse(account);
   }
 
+  async listAccounts(
+    merchantId: string,
+    options?: { apiKeyId?: string },
+  ): Promise<MicroCreditAccountResponse[]> {
+    const accounts = await this.store.listMicroCreditAccounts(merchantId, options);
+    return accounts.map((account) => toAccountResponse(account));
+  }
+
   async getAccount(merchantId: string, accountId: string): Promise<MicroCreditAccountResponse> {
     const account = await this.requireAccount(merchantId, accountId);
     const entries = await this.store.listMicroCreditEntries(account.id, 20);
