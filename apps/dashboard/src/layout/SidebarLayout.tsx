@@ -1,18 +1,23 @@
-import { NavLink, Outlet, Navigate } from 'react-router-dom';
+import { NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.js';
 
 const NAV = [
-  { to: '/', label: 'Overview', end: true },
-  { to: '/payments', label: 'Payments' },
-  { to: '/wallets', label: 'Wallets & Nodes' },
-  { to: '/ledger', label: 'Ledger & Reconciliation' },
-  { to: '/developers', label: 'Developer Portal' },
+  { to: '/dashboard', label: 'Overview', end: true },
+  { to: '/dashboard/payments', label: 'Payments' },
+  { to: '/dashboard/subscriptions', label: 'Subscriptions' },
+  { to: '/dashboard/layaway', label: 'Layaway' },
+  { to: '/dashboard/microcredits', label: 'Micro-Credits' },
+  { to: '/dashboard/wallets', label: 'Wallets & Nodes' },
+  { to: '/dashboard/ledger', label: 'Ledger & Reconciliation' },
+  { to: '/dashboard/developers', label: 'Developer Portal' },
 ] as const;
 
 export function SidebarLayout() {
   const auth = useAuth();
+  const location = useLocation();
   if (!auth.isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    const returnTo = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?returnTo=${encodeURIComponent(returnTo)}`} replace />;
   }
 
   return (
@@ -42,6 +47,9 @@ export function SidebarLayout() {
         <div className="sidebar-footer">
           <div className="merchant-name">{auth.merchant?.name ?? 'Merchant'}</div>
           <div className="user-email">{auth.user?.email}</div>
+          <NavLink to="/" className="nav-link" style={{ marginTop: '0.75rem' }}>
+            Public site
+          </NavLink>
           <button type="button" className="btn btn-ghost" style={{ marginTop: '0.75rem' }} onClick={auth.logout}>
             Sign out
           </button>

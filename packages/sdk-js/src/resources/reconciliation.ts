@@ -24,10 +24,15 @@ export class ReconciliationResource {
     });
   }
 
-  async byApiKey(): Promise<ReconciliationByApiKeyResponse> {
+  async byApiKey(options?: { apiKeyId?: string }): Promise<ReconciliationByApiKeyResponse> {
+    const params = new URLSearchParams();
+    if (options?.apiKeyId) {
+      params.set('apiKeyId', options.apiKeyId);
+    }
+    const qs = params.toString();
     return this.http.request<ReconciliationByApiKeyResponse>({
       method: 'GET',
-      path: '/v1/reconciliation/by-api-key',
+      path: `/v1/reconciliation/by-api-key${qs ? `?${qs}` : ''}`,
     });
   }
 }

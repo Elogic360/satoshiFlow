@@ -3,6 +3,7 @@ import { getApiBaseUrl, formatApiError } from '../api/client.js';
 import type { ApiKeyCreated, ApiKeyPublic, WebhookDelivery, WebhookEndpoint, WebhookEventType } from '../api/types.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { StatusBadge, ensureBadgeStyles } from '../components/StatusBadge.js';
+import { apiKeyBusinessLabel, apiKeyEnvPrefix } from '../lib/apiKeyLabel.js';
 
 const ALL_EVENT_TYPES: WebhookEventType[] = [
   'payment.payment_ready',
@@ -36,7 +37,8 @@ export function DevelopersPage() {
   const [createdWebhookSecret, setCreatedWebhookSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [keyName, setKeyName] = useState('');
+  const [businessName, setBusinessName] = useState('');
+  const [keyLabel, setKeyLabel] = useState('');
   const [keyLive, setKeyLive] = useState(false);
   const [keyScopes, setKeyScopes] = useState<Array<(typeof SCOPES)[number]>>(['payments:read']);
 
@@ -83,12 +85,24 @@ const payments = await sf.payments.list({ limit: 10 });`;
   async function onCreateKey(event: FormEvent) {
     event.preventDefault();
     try {
-      const keyBody: { scopes: Array<(typeof SCOPES)[number]>; isLive: boolean; name?: string } = {
+      const keyBody: {
+        scopes: Array<(typeof SCOPES)[number]>;
+        isLive: boolean;
+        name?: string;
+        label?: string;
+        businessName?: string;
+      } = {
         scopes: [...keyScopes],
         isLive: keyLive,
       };
-      if (keyName.trim().length > 0) {
-        keyBody.name = keyName.trim();
+      if (businessName.trim().length > 0) {
+        keyBody.businessName = businessName.trim();
+      }
+      if (keyLabel.trim().length > 0) {
+        keyBody.label = keyLabel.trim();
+        keyBody.name = keyLabel.trim();
+      } else if (businessName.trim().length > 0) {
+        keyBody.name = businessName.trim();
       }
       const created: ApiKeyCreated = await client.createApiKey(keyBody);
       setCreatedKey(created.secret);
@@ -164,8 +178,12 @@ const payments = await sf.payments.list({ limit: 10 });`;
         <h3 className="section-title">API keys</h3>
         <form className="stack" onSubmit={(e) => void onCreateKey(e)}>
           <div className="form-field">
-            <label htmlFor="keyName">Name</label>
-            <input id="keyName" value={keyName} onChange={(e) => setKeyName(e.target.value)} />
+            <label htmlFor="businessName">Business Name</label>
+            <input id="businessName" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+          </div>
+          <div className="form-field">
+            <label htmlFor="keyLabel">Label</label>
+            <input id="keyLabel" value={keyLabel} onChange={(e) => setKeyLabel(e.target.value)} />
           </div>
           <div className="form-field">
             <label>
@@ -203,6 +221,7 @@ const payments = await sf.payments.list({ limit: 10 });`;
           <table className="data-table">
             <thead>
               <tr>
+                <th>Business</th>
                 <th>Prefix</th>
                 <th>Scopes</th>
                 <th>Env</th>
@@ -213,7 +232,10 @@ const payments = await sf.payments.list({ limit: 10 });`;
             <tbody>
               {apiKeys.map((key) => (
                 <tr key={key.id}>
-                  <td className="mono">{key.prefix}</td>
+                  <td>
+                    <span className="business-tag">{apiKeyBusinessLabel(key)}</span>
+                  </td>
+                  <td className="mono">{apiKeyEnvPrefix(key)}</td>
                   <td className="mono">{key.scopes.join(', ')}</td>
                   <td>{key.isLive ? 'live' : 'test'}</td>
                   <td className="muted">{new Date(key.createdAt).toLocaleString()}</td>

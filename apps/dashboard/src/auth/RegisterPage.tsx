@@ -19,7 +19,7 @@ export function RegisterPage() {
     setError(null);
     try {
       await auth.register({ merchantName, merchantSlug, email, password });
-      navigate('/');
+      navigate('/dashboard');
     } catch (err) {
       setError(formatApiError(err));
     } finally {
@@ -78,6 +78,8 @@ export function RegisterPage() {
         </form>
         <p className="muted">
           Already registered? <Link to="/login">Sign in</Link>
+          {' · '}
+          <Link to="/">Back to home</Link>
         </p>
       </div>
     </div>

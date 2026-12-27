@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Mapping
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from satoshiflow.http import HttpClient
 from satoshiflow.types import camelize_mapping
@@ -32,8 +32,17 @@ class ReconciliationResource:
             path=f"/v1/reconciliation/runs/{quote(id, safe='')}",
         )
 
-    def by_api_key(self) -> Any:
+    def by_api_key(
+        self,
+        api_key_id: str | None = None,
+        apiKeyId: str | None = None,
+    ) -> Any:
+        key_id = apiKeyId or api_key_id
+        params: dict[str, str] = {}
+        if key_id:
+            params["apiKeyId"] = key_id
+        qs = urlencode(params)
         return self._http.request(
             method="GET",
-            path="/v1/reconciliation/by-api-key",
+            path=f"/v1/reconciliation/by-api-key{'?' + qs if qs else ''}",
         )

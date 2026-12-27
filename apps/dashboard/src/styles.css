@@ -312,7 +312,7 @@ table.data-table tr:hover td {
 
 .filters select,
 .filters input,
-.form-field input,
+.form-field input:not([type='checkbox']),
 .form-field select,
 .form-field textarea {
   background: #020617;
@@ -321,6 +321,16 @@ table.data-table tr:hover td {
   color: #f8fafc;
   padding: 0.5rem 0.625rem;
   min-width: 10rem;
+}
+
+.form-field input[type='checkbox'],
+.card input[type='checkbox'],
+fieldset input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  min-width: 1rem;
+  margin: 0;
+  accent-color: #34d399;
 }
 
 .form-grid {
@@ -444,4 +454,29 @@ table.data-table tr:hover td {
   overflow: auto;
   font-size: 0.75rem;
   white-space: pre-wrap;
+}
+
+.progress-track {
+  width: 100%;
+  max-width: 14rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: #1e293b;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #10b981;
+}
+
+.business-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.7rem;
+  background: rgb(16 185 129 / 0.12);
+  color: #6ee7b7;
+  border: 1px solid rgb(16 185 129 / 0.3);
 }

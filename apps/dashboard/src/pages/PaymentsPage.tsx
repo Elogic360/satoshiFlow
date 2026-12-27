@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatApiError } from '../api/client.js';
 import type { PaymentResponse, PaymentStatus } from '../api/types.js';
 import { useAuth } from '../auth/AuthContext.js';
+import { BusinessSwitcher } from '../components/BusinessSwitcher.js';
 import { PaymentDetailDrawer } from '../components/PaymentDetailDrawer.js';
 import { StatusBadge, ensureBadgeStyles } from '../components/StatusBadge.js';
 import { canCancelPayment, derivePaymentBadges } from '../lib/paymentBadges.js';
@@ -25,6 +26,7 @@ export function PaymentsPage() {
   ensureBadgeStyles();
   const { client } = useAuth();
   const [payments, setPayments] = useState<PaymentResponse[]>([]);
+  const [apiKeyId, setApiKeyId] = useState('');
   const [statusFilter, setStatusFilter] = useState<PaymentStatus | ''>('');
   const [railFilter, setRailFilter] = useState('');
   const [feeModeFilter, setFeeModeFilter] = useState('');
@@ -34,14 +36,18 @@ export function PaymentsPage() {
 
   const load = useCallback(async () => {
     try {
-      const query = statusFilter ? { status: statusFilter, limit: 100 } : { limit: 100 };
+      const query = {
+        limit: 100,
+        ...(statusFilter ? { status: statusFilter } : {}),
+        ...(apiKeyId ? { apiKeyId } : {}),
+      };
       const result = await client.listPayments(query);
       setPayments(result.data);
       setError(null);
     } catch (err) {
       setError(formatApiError(err));
     }
-  }, [client, statusFilter]);
+  }, [client, statusFilter, apiKeyId]);
 
   useEffect(() => {
     void load();
@@ -77,6 +83,8 @@ export function PaymentsPage() {
       </header>
 
       {error && <div className="alert alert-error">{error}</div>}
+
+      <BusinessSwitcher value={apiKeyId} onChange={setApiKeyId} />
 
       <div className="filters">
         <label>

@@ -84,6 +84,8 @@ def _resource_handler(req):
         )
     if path == "/v1/ledger/entries":
         return FakeResponse(200, {"data": [], "next_cursor": None})
+    if path == "/v1/microcredits/accounts" and method == "GET":
+        return FakeResponse(200, {"data": []})
     if path == "/v1/subscriptions" and method == "GET":
         return FakeResponse(200, {"data": []})
     if path == "/v1/installment-plans" and method == "GET":
@@ -228,10 +230,14 @@ def test_list_filters_encode_api_key_id() -> None:
         client.ledger.list_entries(api_key_id="key_1")
         client.subscriptions.list(api_key_id="key_1")
         client.installment_plans.list(apiKeyId="key_1")
+        client.microcredits.list_accounts(api_key_id="key_1")
+        client.reconciliation.by_api_key(api_key_id="key_1")
     urls = [call.full_url for call in mock.calls]
     assert any("/v1/ledger/entries?" in url and "apiKeyId=key_1" in url for url in urls)
     assert any("/v1/subscriptions?" in url and "apiKeyId=key_1" in url for url in urls)
     assert any("/v1/installment-plans?" in url and "apiKeyId=key_1" in url for url in urls)
+    assert any("/v1/microcredits/accounts?" in url and "apiKeyId=key_1" in url for url in urls)
+    assert any("/v1/reconciliation/by-api-key?" in url and "apiKeyId=key_1" in url for url in urls)
 
 
 def test_ledger_list_encodes_cursor_and_limit() -> None:

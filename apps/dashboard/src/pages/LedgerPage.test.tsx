@@ -34,6 +34,35 @@ describe('LedgerPage custody separation', () => {
       next_cursor: null,
     });
     vi.spyOn(client, 'listFeeObligations').mockResolvedValue({ data: [] });
+    vi.spyOn(client, 'listApiKeys').mockResolvedValue({ data: [] });
+    vi.spyOn(client, 'getReconciliationByApiKey').mockResolvedValue({
+      data: [
+        {
+          api_key_id: 'key_1',
+          business_name: 'Business 1',
+          label: 'Storefront',
+          prefix: 'sf_test_ab12',
+          payment_count: 1,
+          settled_merchant_msat: '100000000',
+          fee_obligation_msat: '500000',
+          settled_fee_msat: '500000',
+          discrepancy_msat: '0',
+          status: 'CLEAN',
+        },
+        {
+          api_key_id: null,
+          business_name: 'All Businesses',
+          label: 'All Businesses',
+          prefix: null,
+          payment_count: 1,
+          settled_merchant_msat: '100000000',
+          fee_obligation_msat: '500000',
+          settled_fee_msat: '500000',
+          discrepancy_msat: '0',
+          status: 'CLEAN',
+        },
+      ],
+    });
 
     render(
       <MockAuthProvider client={client}>
@@ -43,6 +72,9 @@ describe('LedgerPage custody separation', () => {
 
     expect(await screen.findByText('Merchant Direct Receipts')).toBeInTheDocument();
     expect(screen.getByText('Platform Fee Revenue')).toBeInTheDocument();
+    expect(await screen.findByText('Business 1')).toBeInTheDocument();
+    expect(screen.getAllByText('All Businesses').length).toBeGreaterThan(0);
+    expect(screen.getByText('Per-Business Reconciliation Breakdown')).toBeInTheDocument();
     expect(screen.queryByText(/simulate/i)).not.toBeInTheDocument();
   });
 });

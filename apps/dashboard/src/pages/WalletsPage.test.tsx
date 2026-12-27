@@ -17,7 +17,7 @@ describe('WalletsPage', () => {
       </MockAuthProvider>,
     );
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await user.type(screen.getByLabelText(/node pubkey/i), '0'.repeat(66));
     await user.type(screen.getByLabelText(/endpoint/i), 'https://node.example');
     await user.type(screen.getByLabelText(/credential label/i), 'my admin.macaroon file');
@@ -39,9 +39,9 @@ describe('WalletsPage', () => {
       </MockAuthProvider>,
     );
 
-    const user = userEvent.setup();
-    await user.type(
-      screen.getByLabelText(/output descriptor/i),
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByLabelText(/output descriptor/i));
+    await user.paste(
       'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi',
     );
     await user.click(screen.getByRole('button', { name: /save on-chain config/i }));
@@ -63,8 +63,9 @@ describe('WalletsPage', () => {
       </MockAuthProvider>,
     );
 
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/output descriptor/i), 'xpub6CUGRUonZSF4kMWJVjPBrvNGoHLbf4FB3dMKg5sDRBjDDaK5AuKhzF6xB6cZAS6BaBa1ruqqsKE8EPRFL2G8DskceRTy2ePRzY24pZ3Jq5U');
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByLabelText(/output descriptor/i));
+    await user.paste('xpub6CUGRUonZSF4kMWJVjPBrvNGoHLbf4FB3dMKg5sDRBjDDaK5AuKhzF6xB6cZAS6BaBa1ruqqsKE8EPRFL2G8DskceRTy2ePRzY24pZ3Jq5U');
     await user.click(screen.getByRole('button', { name: /save on-chain config/i }));
 
     expect(await screen.findByText(/Private key material rejected/i)).toBeInTheDocument();

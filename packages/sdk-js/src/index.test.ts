@@ -428,6 +428,8 @@ describe('@satoshiflow/sdk-js', () => {
     await client.ledger.listEntries({ apiKeyId: 'key_1' });
     await client.subscriptions.list({ apiKeyId: 'key_1' });
     await client.installmentPlans.list({ apiKeyId: 'key_1' });
+    await client.microcredits.listAccounts({ apiKeyId: 'key_1' });
+    await client.reconciliation.byApiKey({ apiKeyId: 'key_1' });
     expect(urls.some((u) => u.includes('/v1/payments?') && u.includes('apiKeyId=key_1'))).toBe(true);
     expect(urls.some((u) => u.includes('/v1/ledger/entries?') && u.includes('apiKeyId=key_1'))).toBe(
       true,
@@ -437,6 +439,12 @@ describe('@satoshiflow/sdk-js', () => {
     );
     expect(
       urls.some((u) => u.includes('/v1/installment-plans?') && u.includes('apiKeyId=key_1')),
+    ).toBe(true);
+    expect(
+      urls.some((u) => u.includes('/v1/microcredits/accounts?') && u.includes('apiKeyId=key_1')),
+    ).toBe(true);
+    expect(
+      urls.some((u) => u.includes('/v1/reconciliation/by-api-key?') && u.includes('apiKeyId=key_1')),
     ).toBe(true);
   });
 

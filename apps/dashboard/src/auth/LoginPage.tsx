@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { formatApiError } from '../api/client.js';
 import { useAuth } from './AuthContext.js';
 
 export function LoginPage() {
   const auth = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +18,8 @@ export function LoginPage() {
     setError(null);
     try {
       await auth.login({ email, password });
-      navigate('/');
+      const returnTo = searchParams.get('returnTo');
+      navigate(returnTo && returnTo.startsWith('/dashboard') ? returnTo : '/dashboard');
     } catch (err) {
       setError(formatApiError(err));
     } finally {
@@ -64,6 +66,8 @@ export function LoginPage() {
         </form>
         <p className="muted">
           Need an account? <Link to="/register">Register merchant</Link>
+          {' · '}
+          <Link to="/">Back to home</Link>
         </p>
       </div>
     </div>

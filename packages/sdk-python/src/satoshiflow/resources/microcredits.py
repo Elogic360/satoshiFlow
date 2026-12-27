@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Mapping
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from satoshiflow.http import HttpClient
 from satoshiflow.types import camelize_mapping
@@ -31,6 +31,21 @@ class MicrocreditsResource:
         return self._http.request(
             method="GET",
             path=f"/v1/microcredits/accounts/{quote(id, safe='')}",
+        )
+
+    def list_accounts(
+        self,
+        api_key_id: str | None = None,
+        apiKeyId: str | None = None,
+    ) -> Any:
+        key_id = apiKeyId or api_key_id
+        params: dict[str, str] = {}
+        if key_id:
+            params["apiKeyId"] = key_id
+        qs = urlencode(params)
+        return self._http.request(
+            method="GET",
+            path=f"/v1/microcredits/accounts{'?' + qs if qs else ''}",
         )
 
     def create_topup(

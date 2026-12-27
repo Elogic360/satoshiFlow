@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { DashboardApiClient, formatApiError } from '../api/client.js';
 import type { FeeObligation, PaymentResponse, ReconciliationRun } from '../api/types.js';
 import { useAuth } from '../auth/AuthContext.js';
+import { BusinessSwitcher } from '../components/BusinessSwitcher.js';
 import { StatusBadge, ensureBadgeStyles } from '../components/StatusBadge.js';
 import { buildOverviewMetrics, formatSats } from '../lib/metrics.js';
 
 export function OverviewPage() {
   ensureBadgeStyles();
   const { client } = useAuth();
+  const [apiKeyId, setApiKeyId] = useState('');
   const [payments, setPayments] = useState<PaymentResponse[]>([]);
   const [feeObligations, setFeeObligations] = useState<FeeObligation[]>([]);
   const [reconciliation, setReconciliation] = useState<ReconciliationRun | null>(null);
@@ -17,9 +19,11 @@ export function OverviewPage() {
     let cancelled = false;
     void (async () => {
       try {
+        const paymentQuery = apiKeyId ? { limit: 100, apiKeyId } : { limit: 100 };
+        const feeQuery = apiKeyId ? { apiKeyId } : {};
         const [paymentList, fees] = await Promise.all([
-          client.listPayments({ limit: 100 }),
-          client.listFeeObligations(),
+          client.listPayments(paymentQuery),
+          client.listFeeObligations(feeQuery),
         ]);
         if (cancelled) {
           return;
@@ -49,7 +53,7 @@ export function OverviewPage() {
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, apiKeyId]);
 
   const metrics = buildOverviewMetrics({ payments, feeObligations, reconciliation });
 
@@ -61,6 +65,8 @@ export function OverviewPage() {
       </header>
 
       {error && <div className="alert alert-error">{error}</div>}
+
+      <BusinessSwitcher value={apiKeyId} onChange={setApiKeyId} />
 
       <div className="metric-grid">
         <div className="card">

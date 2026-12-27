@@ -14,6 +14,7 @@ import {
   resolveRequestId,
 } from '@satoshiflow/observability';
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   apiKeyIdQuerySchema,
   createApiKeyRequestSchema,
@@ -87,7 +88,7 @@ import {
   BitcoinRpcClient,
   type LightningNodeClient,
 } from '@satoshiflow/blockchain';
-import { readFileSync } from 'node:fs';
+import { readOptionalTlsCertPem } from './lib/lnd-tls.js';
 import { z } from 'zod';
 
 export interface BuildAppOptions {
@@ -1476,22 +1477,6 @@ function resolveFeeNodeFromEnv(config: AppConfig): LightningNodeClient | null {
     rejectUnauthorized: config.env.LND_TLS_REJECT_UNAUTHORIZED,
     label: 'satoshiflow-fee-invoice.macaroon',
   });
-}
-
-/** Load LND TLS CA PEM when configured; fail loudly if the path is unreadable. */
-function readOptionalTlsCertPem(certPath: string | undefined): string | undefined {
-  if (!certPath) {
-    return undefined;
-  }
-  try {
-    return readFileSync(certPath, 'utf8');
-  } catch (error) {
-    throw new Error(
-      `LND_TLS_CERT_PATH is set but unreadable (${certPath}): ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  }
 }
 
 function walletPublic(wallet: Awaited<ReturnType<AppStore['upsertWalletConfig']>>) {
