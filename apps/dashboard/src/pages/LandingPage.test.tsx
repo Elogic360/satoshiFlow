@@ -31,5 +31,12 @@ describe('LandingPage', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Python' }));
     expect(screen.getByText(/from satoshiflow import SatoshiFlowClient/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /TypeScript \/ JS/i }));
+    expect(screen.getByText(/import \{ SatoshiFlowClient \}/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /One-Time Checkout/i }));
+    expect(screen.getByText(/\$10\.00 → 10,000 sats/i)).toBeInTheDocument();
+    expect(screen.getByText(/Non-custodial: merchant node receives directly/i)).toBeInTheDocument();
   });
 });
