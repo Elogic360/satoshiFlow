@@ -33,6 +33,7 @@ const REQUIRED_PATHS = [
   '/v1/webhooks/{id}',
   '/v1/webhooks/deliveries',
   '/v1/webhooks/deliveries/{id}/replay',
+  '/v1/reconciliation/by-api-key',
   '/v1/reconciliation/runs',
   '/v1/reconciliation/runs/{id}',
   '/v1/plans',

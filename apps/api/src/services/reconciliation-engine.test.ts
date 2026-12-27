@@ -47,6 +47,9 @@ async function seedPaidPayment(store: MemoryStore, merchantId: string, id: strin
     lightningFeePaymentHash: '22'.repeat(32),
     lightningMerchantNodePubkey: '02'.repeat(33),
     lightningFeeNodePubkey: '03'.repeat(33),
+    apiKeyId: null,
+    apiKeyLabel: null,
+    apiKeyBusinessName: null,
   } satisfies Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt'>);
 
   await store.createBitcoinAttempt({

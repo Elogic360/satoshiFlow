@@ -15,11 +15,13 @@ import type {
   RenewSubscriptionRequest,
 } from '@satoshiflow/validation';
 import type {
+  ApiKeyAttributionFields,
   AppStore,
   BillingPlanRecord,
   SubscriptionCycleRecord,
   SubscriptionRecord,
 } from '../store/types.js';
+import { attributionFromRecord, UNATTRIBUTED_API_KEY } from '../lib/api-key-attribution.js';
 import type { MandateService } from './mandates.js';
 import type { OutboxWriter } from './outbox-writer.js';
 import type { PaymentService } from './payments.js';
@@ -93,6 +95,7 @@ export class SubscriptionService {
   async create(
     merchantId: string,
     input: CreateSubscriptionRequest,
+    attribution: ApiKeyAttributionFields = UNATTRIBUTED_API_KEY,
   ): Promise<SubscriptionResponse> {
     const plan = await this.requireRecurringPlan(merchantId, input.planId);
     if (input.mandateId) {
@@ -125,6 +128,9 @@ export class SubscriptionService {
       graceEndsAt: null,
       cancelledAt: null,
       metadata: input.metadata ?? null,
+      apiKeyId: attribution.apiKeyId,
+      apiKeyLabel: attribution.apiKeyLabel,
+      apiKeyBusinessName: attribution.apiKeyBusinessName,
     });
 
     const response = toSubscriptionResponse(sub);
@@ -151,11 +157,12 @@ export class SubscriptionService {
   async list(
     merchantId: string,
     status?: SubscriptionStatus,
+    apiKeyId?: string,
   ): Promise<SubscriptionResponse[]> {
-    const items = await this.store.listSubscriptions(
-      merchantId,
-      status ? { status } : undefined,
-    );
+    const items = await this.store.listSubscriptions(merchantId, {
+      ...(status ? { status } : {}),
+      ...(apiKeyId ? { apiKeyId } : {}),
+    });
     return items.map(toSubscriptionResponse);
   }
 
@@ -218,6 +225,7 @@ export class SubscriptionService {
     id: string,
     input: RenewSubscriptionRequest,
     idempotencyKey: string,
+    attribution?: ApiKeyAttributionFields,
   ): Promise<RenewSubscriptionResult> {
     const sub = await this.requireSubscription(merchantId, id);
     const plan = await this.requireRecurringPlan(merchantId, sub.planId);
@@ -277,6 +285,7 @@ export class SubscriptionService {
         },
       },
       idempotencyKey,
+      attribution ?? attributionFromRecord(sub),
     );
 
     const paymentId = payment.id;

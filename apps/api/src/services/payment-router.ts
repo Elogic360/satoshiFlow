@@ -9,11 +9,13 @@ import { transitionPayment } from '@satoshiflow/database';
 import { metrics, type PaymentRailLabel } from '@satoshiflow/observability';
 import type { CreatePaymentRequest, PaymentResponse } from '@satoshiflow/validation';
 import type {
+  ApiKeyAttributionFields,
   AppStore,
   BitcoinAttemptRecord,
   LightningAttemptRecord,
   PaymentIntentRecord,
 } from '../store/types.js';
+import { UNATTRIBUTED_API_KEY } from '../lib/api-key-attribution.js';
 import { toPaymentResponse, type PaymentService } from './payments.js';
 import {
   mapStatusToCheckoutEvent,
@@ -85,12 +87,14 @@ export class PaymentRouter {
     merchantId: string,
     input: CreatePaymentRequest,
     idempotencyKey: string,
+    attribution: ApiKeyAttributionFields = UNATTRIBUTED_API_KEY,
   ): Promise<PaymentResponse> {
     const rail = this.resolveRailPreference(input.railPreference);
     const payment = await this.payments.create(
       merchantId,
       { ...input, railPreference: rail },
       idempotencyKey,
+      attribution,
     );
     metrics.recordPaymentIntent('created', railToMetricLabel(rail));
     return payment;

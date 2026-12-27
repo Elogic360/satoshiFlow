@@ -77,6 +77,9 @@ export class LightningRailService {
           reason: 'LIGHTNING_MERCHANT_PAID_PERIODIC',
           dueAt: null,
           paidAt: null,
+          apiKeyId: input.payment.apiKeyId,
+          apiKeyLabel: input.payment.apiKeyLabel,
+          apiKeyBusinessName: input.payment.apiKeyBusinessName,
         });
         feeObligationId = obligation.id;
         metrics.recordFeeObligation('accrued');
