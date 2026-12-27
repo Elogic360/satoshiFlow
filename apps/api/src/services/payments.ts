@@ -15,11 +15,13 @@ import {
 } from '@satoshiflow/money';
 import type { CreatePaymentRequest, PaymentResponse } from '@satoshiflow/validation';
 import type {
+  ApiKeyAttributionFields,
   AppStore,
   BitcoinAttemptRecord,
   FeeObligationRecord,
   PaymentIntentRecord,
 } from '../store/types.js';
+import { UNATTRIBUTED_API_KEY } from '../lib/api-key-attribution.js';
 import {
   fiatMinorToSats,
   parseFiatAmountToMinor,
@@ -45,7 +47,12 @@ export class PaymentService {
     private readonly lightningRail: LightningRailService | null = null,
   ) {}
 
-  async create(merchantId: string, input: CreatePaymentRequest, idempotencyKey: string): Promise<PaymentResponse> {
+  async create(
+    merchantId: string,
+    input: CreatePaymentRequest,
+    idempotencyKey: string,
+    attribution: ApiKeyAttributionFields = UNATTRIBUTED_API_KEY,
+  ): Promise<PaymentResponse> {
     // Idempotent replay / conflict is enforced by the Idempotency-Key middleware
     // (exact payload hash). Do not short-circuit here on key alone.
     void idempotencyKey;
@@ -131,6 +138,9 @@ export class PaymentService {
         reason: resolveObligationReason(plan.reason, input),
         dueAt: null,
         paidAt: null,
+        apiKeyId: attribution.apiKeyId,
+        apiKeyLabel: attribution.apiKeyLabel,
+        apiKeyBusinessName: attribution.apiKeyBusinessName,
       });
       feeObligationId = obligation.id;
       feePaymentStatus = 'FEE_OBLIGATION_RECORDED';
@@ -183,6 +193,9 @@ export class PaymentService {
       lightningFeePaymentHash: null,
       lightningMerchantNodePubkey: null,
       lightningFeeNodePubkey: null,
+      apiKeyId: attribution.apiKeyId,
+      apiKeyLabel: attribution.apiKeyLabel,
+      apiKeyBusinessName: attribution.apiKeyBusinessName,
     });
 
     if (
@@ -233,7 +246,7 @@ export class PaymentService {
 
   async list(
     merchantId: string,
-    options: { cursor?: string; limit: number; status?: PaymentStatus },
+    options: { cursor?: string; limit: number; status?: PaymentStatus; apiKeyId?: string },
   ): Promise<{ data: PaymentResponse[]; next_cursor: string | null }> {
     const page = await this.store.listPayments(merchantId, options);
     return {

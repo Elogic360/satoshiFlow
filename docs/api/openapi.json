@@ -921,6 +921,15 @@
                 "REPLACED"
               ]
             }
+          },
+          {
+            "name": "apiKeyId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -1256,6 +1265,17 @@
           },
           {
             "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "apiKeyId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -2009,6 +2029,15 @@
                 "EXPIRED"
               ]
             }
+          },
+          {
+            "name": "apiKeyId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -2320,6 +2349,15 @@
                 "CANCELLED"
               ]
             }
+          },
+          {
+            "name": "apiKeyId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -2584,6 +2622,15 @@
               "minimum": 1,
               "maximum": 100,
               "default": 20
+            }
+          },
+          {
+            "name": "apiKeyId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
             }
           }
         ],
@@ -2864,6 +2911,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WebhookDeliveryReplayResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/reconciliation/by-api-key": {
+      "get": {
+        "tags": [
+          "Reconciliation"
+        ],
+        "summary": "Per-business reconciliation totals grouped by API key",
+        "operationId": "getReconciliationByApiKey",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-key and all-businesses settlement totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationByApiKeyResponse"
                 }
               }
             }
@@ -3264,6 +3340,17 @@
           "name": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 120,
+            "description": "Alias for label"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "businessName": {
+            "type": "string",
+            "minLength": 1,
             "maxLength": 120
           },
           "scopes": {
@@ -3296,6 +3383,8 @@
         "required": [
           "id",
           "prefix",
+          "label",
+          "businessName",
           "scopes",
           "isLive",
           "revokedAt",
@@ -3309,6 +3398,18 @@
           },
           "prefix": {
             "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "businessName": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "scopes": {
             "type": "array",
@@ -3593,6 +3694,11 @@
           "walletSupportsMultiOutput": {
             "type": "boolean",
             "default": true
+          },
+          "apiKeyId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dashboard JWT may attribute the payment to an owned API key"
           }
         },
         "additionalProperties": false
@@ -4610,6 +4716,12 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "api_key_id": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": false
@@ -4624,6 +4736,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255
+          },
+          "apiKeyId": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -4992,6 +5108,12 @@
             ]
           },
           "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "api_key_id": {
             "type": [
               "string",
               "null"
@@ -5684,6 +5806,10 @@
           "metadata": {
             "type": "object",
             "additionalProperties": true
+          },
+          "apiKeyId": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -5902,6 +6028,10 @@
           "metadata": {
             "type": "object",
             "additionalProperties": true
+          },
+          "apiKeyId": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -6259,6 +6389,90 @@
               },
               "additionalProperties": true
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReconciliationByApiKeyBusiness": {
+        "type": "object",
+        "required": [
+          "apiKeyId",
+          "keyPrefix",
+          "label",
+          "businessName",
+          "paymentCount",
+          "settledMerchantMsat",
+          "feeObligationMsat",
+          "settledFeeMsat",
+          "discrepancyMsat",
+          "status"
+        ],
+        "properties": {
+          "apiKeyId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keyPrefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "businessName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paymentCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "settledMerchantMsat": {
+            "type": "string"
+          },
+          "feeObligationMsat": {
+            "type": "string"
+          },
+          "settledFeeMsat": {
+            "type": "string"
+          },
+          "discrepancyMsat": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CLEAN",
+              "DISCREPANCIES_FOUND"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReconciliationByApiKeyResponse": {
+        "type": "object",
+        "required": [
+          "businesses",
+          "allBusinesses"
+        ],
+        "properties": {
+          "businesses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationByApiKeyBusiness"
+            }
+          },
+          "allBusinesses": {
+            "$ref": "#/components/schemas/ReconciliationByApiKeyBusiness"
           }
         },
         "additionalProperties": false

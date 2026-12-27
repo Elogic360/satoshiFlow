@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const createMicroCreditAccountRequestSchema = z.object({
   customerRef: z.string().min(1).max(255),
+  apiKeyId: z.string().min(1).optional(),
 });
 
 export type CreateMicroCreditAccountRequest = z.infer<

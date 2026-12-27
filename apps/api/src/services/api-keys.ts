@@ -17,7 +17,13 @@ export class ApiKeyService {
 
   async create(
     merchantId: string,
-    input: { scopes: ApiKeyScope[]; isLive: boolean; expiresAt?: string },
+    input: {
+      scopes: ApiKeyScope[];
+      isLive: boolean;
+      expiresAt?: string;
+      label?: string | null;
+      businessName?: string | null;
+    },
   ): Promise<{ record: ApiKeyRecord; secret: string }> {
     const { secret, lookupPrefix } = generateApiKeySecret(input.isLive);
     const keyHash = hashApiKey(secret, this.pepper);
@@ -25,6 +31,8 @@ export class ApiKeyService {
       merchantId,
       keyHash,
       prefix: lookupPrefix,
+      label: input.label ?? null,
+      businessName: input.businessName ?? null,
       scopes: input.scopes,
       isLive: input.isLive,
       expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
@@ -86,6 +94,8 @@ export function toPublicApiKey(record: ApiKeyRecord): Record<string, unknown> {
   return {
     id: record.id,
     prefix: record.prefix,
+    label: record.label,
+    businessName: record.businessName,
     scopes: record.scopes,
     isLive: record.isLive,
     revokedAt: record.revokedAt?.toISOString() ?? null,

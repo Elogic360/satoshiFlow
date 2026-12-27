@@ -165,13 +165,19 @@ export class MemoryStore implements AppStore {
   }
 
   async createApiKey(
-    record: Omit<ApiKeyRecord, 'id' | 'createdAt' | 'lastUsedAt' | 'revokedAt'> & { id?: string },
+    record: Omit<ApiKeyRecord, 'id' | 'createdAt' | 'lastUsedAt' | 'revokedAt' | 'label' | 'businessName'> & {
+      id?: string;
+      label?: string | null;
+      businessName?: string | null;
+    },
   ): Promise<ApiKeyRecord> {
     const created: ApiKeyRecord = {
       id: record.id ?? createPrefixedId('key'),
       merchantId: record.merchantId,
       keyHash: record.keyHash,
       prefix: record.prefix,
+      label: record.label ?? null,
+      businessName: record.businessName ?? null,
       scopes: record.scopes,
       isLive: record.isLive,
       revokedAt: null,
@@ -193,6 +199,14 @@ export class MemoryStore implements AppStore {
   async findApiKeyByPrefix(prefix: string): Promise<ApiKeyRecord | null> {
     const id = this.apiKeysByPrefix.get(prefix);
     return id ? (this.apiKeys.get(id) ?? null) : null;
+  }
+
+  async findApiKeyById(merchantId: string, apiKeyId: string): Promise<ApiKeyRecord | null> {
+    const key = this.apiKeys.get(apiKeyId);
+    if (!key || key.merchantId !== merchantId) {
+      return null;
+    }
+    return key;
   }
 
   async revokeApiKey(merchantId: string, apiKeyId: string): Promise<ApiKeyRecord | null> {
@@ -266,9 +280,21 @@ export class MemoryStore implements AppStore {
   }
 
   async createPayment(
-    record: Omit<PaymentIntentRecord, 'createdAt' | 'updatedAt' | 'feeMsats' | 'requiredConfirmations'> & {
+    record: Omit<
+      PaymentIntentRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'requiredConfirmations'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
       feeMsats?: bigint | null;
       requiredConfirmations?: number;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
     },
   ): Promise<PaymentIntentRecord> {
     const now = new Date();
@@ -276,6 +302,9 @@ export class MemoryStore implements AppStore {
       ...record,
       feeMsats: record.feeMsats ?? null,
       requiredConfirmations: record.requiredConfirmations ?? 1,
+      apiKeyId: record.apiKeyId ?? null,
+      apiKeyLabel: record.apiKeyLabel ?? null,
+      apiKeyBusinessName: record.apiKeyBusinessName ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -308,13 +337,16 @@ export class MemoryStore implements AppStore {
 
   async listPayments(
     merchantId: string,
-    options: { cursor?: string; limit: number; status?: PaymentStatus },
+    options: { cursor?: string; limit: number; status?: PaymentStatus; apiKeyId?: string },
   ): Promise<{ items: PaymentIntentRecord[]; nextCursor: string | null }> {
     let items = [...this.payments.values()]
       .filter((p) => p.merchantId === merchantId)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     if (options.status) {
       items = items.filter((p) => p.status === options.status);
+    }
+    if (options.apiKeyId) {
+      items = items.filter((p) => p.apiKeyId === options.apiKeyId);
     }
     if (options.cursor) {
       const idx = items.findIndex((p) => p.id === options.cursor);
@@ -374,10 +406,19 @@ export class MemoryStore implements AppStore {
   async createFeeObligation(
     record: Omit<
       FeeObligationRecord,
-      'createdAt' | 'updatedAt' | 'feeMsats' | 'settlementPaymentHash'
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'settlementPaymentHash'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
     > & {
       feeMsats?: bigint | null;
       settlementPaymentHash?: string | null;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
     },
   ): Promise<FeeObligationRecord> {
     const now = new Date();
@@ -385,6 +426,9 @@ export class MemoryStore implements AppStore {
       ...record,
       feeMsats: record.feeMsats ?? null,
       settlementPaymentHash: record.settlementPaymentHash ?? null,
+      apiKeyId: record.apiKeyId ?? null,
+      apiKeyLabel: record.apiKeyLabel ?? null,
+      apiKeyBusinessName: record.apiKeyBusinessName ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -404,9 +448,13 @@ export class MemoryStore implements AppStore {
     return this.feeObligations.get(id) ?? null;
   }
 
-  async listFeeObligations(merchantId: string): Promise<FeeObligationRecord[]> {
+  async listFeeObligations(
+    merchantId: string,
+    options?: { apiKeyId?: string },
+  ): Promise<FeeObligationRecord[]> {
     return [...this.feeObligations.values()]
       .filter((o) => o.merchantId === merchantId)
+      .filter((o) => (options?.apiKeyId ? o.apiKeyId === options.apiKeyId : true))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
@@ -429,6 +477,9 @@ export class MemoryStore implements AppStore {
   async upsertMicroCreditAccount(input: {
     merchantId: string;
     customerRef: string;
+    apiKeyId?: string | null;
+    apiKeyLabel?: string | null;
+    apiKeyBusinessName?: string | null;
   }): Promise<MicroCreditAccountRecord> {
     const key = `${input.merchantId}::${input.customerRef}`;
     const existingId = this.microCreditAccountsByMerchantRef.get(key);
@@ -446,6 +497,9 @@ export class MemoryStore implements AppStore {
       balanceMsats: 0n,
       totalCreditedMsats: 0n,
       totalDebitedMsats: 0n,
+      apiKeyId: input.apiKeyId ?? null,
+      apiKeyLabel: input.apiKeyLabel ?? null,
+      apiKeyBusinessName: input.apiKeyBusinessName ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -463,6 +517,16 @@ export class MemoryStore implements AppStore {
       return null;
     }
     return account;
+  }
+
+  async listMicroCreditAccounts(
+    merchantId: string,
+    options?: { apiKeyId?: string },
+  ): Promise<MicroCreditAccountRecord[]> {
+    return [...this.microCreditAccounts.values()]
+      .filter((a) => a.merchantId === merchantId)
+      .filter((a) => (options?.apiKeyId ? a.apiKeyId === options.apiKeyId : true))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   async listMicroCreditEntries(
@@ -868,11 +932,14 @@ export class MemoryStore implements AppStore {
 
   async listLedgerEntries(
     merchantId: string,
-    options: { cursor?: string; limit: number },
+    options: { cursor?: string; limit: number; apiKeyId?: string },
   ): Promise<{ items: LedgerJournalRecord[]; nextCursor: string | null }> {
     let items = [...this.ledger.values()]
       .filter((e) => e.merchantId === merchantId)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    if (options.apiKeyId) {
+      items = items.filter((e) => e.apiKeyId === options.apiKeyId);
+    }
     if (options.cursor) {
       const idx = items.findIndex((e) => e.id === options.cursor);
       items = idx >= 0 ? items.slice(idx + 1) : items;
@@ -887,8 +954,27 @@ export class MemoryStore implements AppStore {
   }
 
   async appendLedgerJournal(
-    record: Omit<LedgerJournalRecord, 'id' | 'createdAt'> & { id?: string },
+    record: Omit<
+      LedgerJournalRecord,
+      'id' | 'createdAt' | 'apiKeyId' | 'apiKeyLabel' | 'apiKeyBusinessName'
+    > & {
+      id?: string;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
   ): Promise<LedgerJournalRecord> {
+    let apiKeyId = record.apiKeyId ?? null;
+    let apiKeyLabel = record.apiKeyLabel ?? null;
+    let apiKeyBusinessName = record.apiKeyBusinessName ?? null;
+    if (record.paymentIntentId && apiKeyId === null && record.apiKeyId === undefined) {
+      const payment = this.payments.get(record.paymentIntentId);
+      if (payment) {
+        apiKeyId = payment.apiKeyId;
+        apiKeyLabel = payment.apiKeyLabel;
+        apiKeyBusinessName = payment.apiKeyBusinessName;
+      }
+    }
     const created: LedgerJournalRecord = {
       id: record.id ?? createPrefixedId('lje'),
       merchantId: record.merchantId,
@@ -896,6 +982,9 @@ export class MemoryStore implements AppStore {
       paymentIntentId: record.paymentIntentId,
       journalCode: record.journalCode,
       description: record.description,
+      apiKeyId,
+      apiKeyLabel,
+      apiKeyBusinessName,
       createdAt: new Date(),
       lines: record.lines,
     };
@@ -1021,6 +1110,12 @@ export class MemoryStore implements AppStore {
     return this.reconciliationRuns.get(id) ?? null;
   }
 
+  async listReconciliationRuns(merchantId: string): Promise<ReconciliationRunRecord[]> {
+    return [...this.reconciliationRuns.values()]
+      .filter((run) => run.merchantId === merchantId)
+      .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
+  }
+
   async createReconciliationDiscrepancy(
     record: ReconciliationDiscrepancyRecord,
   ): Promise<ReconciliationDiscrepancyRecord> {
@@ -1119,10 +1214,24 @@ export class MemoryStore implements AppStore {
   }
 
   async createSubscription(
-    record: Omit<SubscriptionRecord, 'createdAt' | 'updatedAt'>,
+    record: Omit<
+      SubscriptionRecord,
+      'createdAt' | 'updatedAt' | 'apiKeyId' | 'apiKeyLabel' | 'apiKeyBusinessName'
+    > & {
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
   ): Promise<SubscriptionRecord> {
     const now = new Date();
-    const created: SubscriptionRecord = { ...record, createdAt: now, updatedAt: now };
+    const created: SubscriptionRecord = {
+      ...record,
+      apiKeyId: record.apiKeyId ?? null,
+      apiKeyLabel: record.apiKeyLabel ?? null,
+      apiKeyBusinessName: record.apiKeyBusinessName ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.subscriptions.set(created.id, created);
     return created;
   }
@@ -1139,10 +1248,13 @@ export class MemoryStore implements AppStore {
 
   async listSubscriptions(
     merchantId: string,
-    options?: { status?: SubscriptionStatus },
+    options?: { status?: SubscriptionStatus; apiKeyId?: string },
   ): Promise<SubscriptionRecord[]> {
     return [...this.subscriptions.values()].filter(
-      (s) => s.merchantId === merchantId && (!options?.status || s.status === options.status),
+      (s) =>
+        s.merchantId === merchantId &&
+        (!options?.status || s.status === options.status) &&
+        (!options?.apiKeyId || s.apiKeyId === options.apiKeyId),
     );
   }
 
@@ -1204,10 +1316,24 @@ export class MemoryStore implements AppStore {
   }
 
   async createInstallmentPlan(
-    record: Omit<InstallmentPlanRecord, 'createdAt' | 'updatedAt'>,
+    record: Omit<
+      InstallmentPlanRecord,
+      'createdAt' | 'updatedAt' | 'apiKeyId' | 'apiKeyLabel' | 'apiKeyBusinessName'
+    > & {
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
   ): Promise<InstallmentPlanRecord> {
     const now = new Date();
-    const created: InstallmentPlanRecord = { ...record, createdAt: now, updatedAt: now };
+    const created: InstallmentPlanRecord = {
+      ...record,
+      apiKeyId: record.apiKeyId ?? null,
+      apiKeyLabel: record.apiKeyLabel ?? null,
+      apiKeyBusinessName: record.apiKeyBusinessName ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.installmentPlans.set(created.id, created);
     return created;
   }
@@ -1238,10 +1364,13 @@ export class MemoryStore implements AppStore {
 
   async listInstallmentPlans(
     merchantId: string,
-    options?: { status?: InstallmentPlanStatus },
+    options?: { status?: InstallmentPlanStatus; apiKeyId?: string },
   ): Promise<InstallmentPlanRecord[]> {
     return [...this.installmentPlans.values()].filter(
-      (p) => p.merchantId === merchantId && (!options?.status || p.status === options.status),
+      (p) =>
+        p.merchantId === merchantId &&
+        (!options?.status || p.status === options.status) &&
+        (!options?.apiKeyId || p.apiKeyId === options.apiKeyId),
     );
   }
 

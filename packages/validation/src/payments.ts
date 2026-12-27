@@ -22,6 +22,8 @@ export const createPaymentRequestSchema = z
     externalOrderId: z.string().min(1).max(200).optional(),
     metadata: z.record(z.unknown()).optional(),
     walletSupportsMultiOutput: z.boolean().default(true),
+    /** Dashboard JWT may attribute a payment to an owned API key. Ignored for API-key auth. */
+    apiKeyId: z.string().min(1).optional(),
   })
   .superRefine((value, ctx) => {
     if (!value.amount && !value.amountSats) {
@@ -149,6 +151,7 @@ export type PaymentResponse = z.infer<typeof paymentResponseSchema>;
 
 export const listPaymentsQuerySchema = paginationQuerySchema.extend({
   status: z.enum(PAYMENT_STATUSES).optional(),
+  apiKeyId: z.string().min(1).optional(),
 });
 
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
@@ -186,7 +189,37 @@ export const ledgerEntryPublicSchema = z.object({
 
 export type LedgerEntryPublic = z.infer<typeof ledgerEntryPublicSchema>;
 
-export const listLedgerEntriesQuerySchema = paginationQuerySchema;
+export const listLedgerEntriesQuerySchema = paginationQuerySchema.extend({
+  apiKeyId: z.string().min(1).optional(),
+});
+
+export const listFeeObligationsQuerySchema = z.object({
+  apiKeyId: z.string().min(1).optional(),
+});
+
+export type ListFeeObligationsQuery = z.infer<typeof listFeeObligationsQuerySchema>;
+
+export const reconciliationByApiKeyBusinessSchema = z.object({
+  apiKeyId: z.string().nullable(),
+  keyPrefix: z.string().nullable(),
+  label: z.string().nullable(),
+  businessName: z.string().nullable(),
+  paymentCount: z.number().int().nonnegative(),
+  settledMerchantMsat: z.string(),
+  feeObligationMsat: z.string(),
+  settledFeeMsat: z.string(),
+  discrepancyMsat: z.string(),
+  status: z.enum(['CLEAN', 'DISCREPANCIES_FOUND']),
+});
+
+export type ReconciliationByApiKeyBusiness = z.infer<typeof reconciliationByApiKeyBusinessSchema>;
+
+export const reconciliationByApiKeyResponseSchema = z.object({
+  businesses: z.array(reconciliationByApiKeyBusinessSchema),
+  allBusinesses: reconciliationByApiKeyBusinessSchema,
+});
+
+export type ReconciliationByApiKeyResponse = z.infer<typeof reconciliationByApiKeyResponseSchema>;
 
 export const listLedgerEntriesResponseSchema = z.object({
   data: z.array(ledgerEntryPublicSchema),

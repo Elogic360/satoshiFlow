@@ -28,8 +28,11 @@ import {
   debitMicroCreditRequestSchema,
   inviteUserRequestSchema,
   lightningWalletConfigSchema,
+  listFeeObligationsQuerySchema,
+  listInstallmentPlansQuerySchema,
   listLedgerEntriesQuerySchema,
   listPaymentsQuerySchema,
+  listSubscriptionsQuerySchema,
   loginRequestSchema,
   onchainWalletConfigSchema,
   recordInstallmentSettlementSchema,
@@ -70,6 +73,8 @@ import { PaymentRouter } from './services/payment-router.js';
 import { CheckoutEventBus } from './services/event-bus.js';
 import { OutboxWriter } from './services/outbox-writer.js';
 import { ReconciliationEngine } from './services/reconciliation-engine.js';
+import { ReconciliationByApiKeyService } from './services/reconciliation-by-api-key.js';
+import { resolveApiKeyAttribution } from './lib/api-key-attribution.js';
 import { registerCheckoutRoutes } from './routes/checkout-events.js';
 import { MemoryStore } from './store/memory-store.js';
 import { createLiveProbes, type LiveProbeHandles } from './readiness-probes.js';
@@ -120,6 +125,7 @@ export interface AppServices {
   outboxWriter: OutboxWriter;
   eventBus: CheckoutEventBus;
   reconciliation: ReconciliationEngine;
+  reconciliationByApiKey: ReconciliationByApiKeyService;
   rates: ExchangeRateService;
   config: AppConfig;
 }
@@ -228,6 +234,7 @@ export async function buildApp(
   const eventBus = options.eventBus ?? new CheckoutEventBus();
   await eventBus.connect();
   const paymentRouter = new PaymentRouter(store, payments, eventBus, outboxWriter);
+  const reconciliationByApiKey = new ReconciliationByApiKeyService(store);
   const reconciliation = new ReconciliationEngine({
     store,
     bitcoinRpc,
@@ -494,6 +501,8 @@ export async function buildApp(
     const { record, secret } = await apiKeys.create(request.auth!.merchantId, {
       scopes: body.scopes,
       isLive: body.isLive,
+      label: body.label ?? null,
+      businessName: body.businessName ?? null,
       ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
     });
     return reply.status(201).send({ ...toPublicApiKey(record), secret });
@@ -622,10 +631,16 @@ export async function buildApp(
         }
         return { statusCode: existing.statusCode, body: existing.responseJson };
       }
+      const attribution = await resolveApiKeyAttribution(
+        store,
+        request.auth!,
+        body.apiKeyId,
+      );
       const payment = await paymentRouter.createPayment(
         merchantId,
         body,
         request.idempotencyKey!,
+        attribution,
       );
       await store.putIdempotency({
         scope,
@@ -655,6 +670,7 @@ export async function buildApp(
       ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
       limit: query.limit,
       ...(query.status !== undefined ? { status: query.status } : {}),
+      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
     });
   });
 
@@ -746,7 +762,10 @@ export async function buildApp(
   app.get('/v1/fee-obligations', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
-    const obligations = await store.listFeeObligations(request.auth!.merchantId);
+    const query = listFeeObligationsQuerySchema.parse(request.query);
+    const obligations = await store.listFeeObligations(request.auth!.merchantId, {
+      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
+    });
     return {
       data: obligations.map((o) => ({
         id: o.id,
@@ -757,6 +776,7 @@ export async function buildApp(
         due_at: o.dueAt?.toISOString() ?? null,
         paid_at: o.paidAt?.toISOString() ?? null,
         created_at: o.createdAt.toISOString(),
+        api_key_id: o.apiKeyId,
       })),
     };
   });
@@ -806,7 +826,16 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request, reply) => {
     const body = createMicroCreditAccountRequestSchema.parse(request.body);
-    const account = await microcredits.createOrGetAccount(request.auth!.merchantId, body);
+    const attribution = await resolveApiKeyAttribution(
+      store,
+      request.auth!,
+      body.apiKeyId,
+    );
+    const account = await microcredits.createOrGetAccount(
+      request.auth!.merchantId,
+      body,
+      attribution,
+    );
     return reply.status(201).send(account);
   });
 
@@ -825,11 +854,13 @@ export async function buildApp(
     }
     const { id } = request.params as { id: string };
     const body = createMicroCreditTopupRequestSchema.parse(request.body);
+    const attribution = await resolveApiKeyAttribution(store, request.auth!);
     const result = await microcredits.createTopup(
       request.auth!.merchantId,
       id,
       body,
       request.idempotencyKey!,
+      attribution,
     );
     return reply.status(201).send(result);
   });
@@ -939,24 +970,23 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request, reply) => {
     const body = createSubscriptionSchema.parse(request.body);
-    const sub = await subscriptions.create(request.auth!.merchantId, body);
+    const attribution = await resolveApiKeyAttribution(
+      store,
+      request.auth!,
+      body.apiKeyId,
+    );
+    const sub = await subscriptions.create(request.auth!.merchantId, body, attribution);
     return reply.status(201).send(sub);
   });
 
   app.get('/v1/subscriptions', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
-    const query = request.query as { status?: string };
+    const query = listSubscriptionsQuerySchema.parse(request.query);
     const data = await subscriptions.list(
       request.auth!.merchantId,
-      query.status as
-        | 'ACTIVE'
-        | 'TRIALING'
-        | 'PAST_DUE'
-        | 'PAUSED'
-        | 'CANCELLED'
-        | 'EXPIRED'
-        | undefined,
+      query.status,
+      query.apiKeyId,
     );
     return { data };
   });
@@ -997,11 +1027,13 @@ export async function buildApp(
     }
     const { id } = request.params as { id: string };
     const body = renewSubscriptionSchema.parse(request.body ?? {});
+    const attribution = await resolveApiKeyAttribution(store, request.auth!);
     const result = await subscriptions.renew(
       request.auth!.merchantId,
       id,
       body,
       request.idempotencyKey ?? `renew-${id}-${Date.now()}`,
+      attribution,
     );
     return reply.status(body.preview ? 200 : 201).send(result);
   });
@@ -1029,7 +1061,17 @@ export async function buildApp(
         }
         return { statusCode: existing.statusCode, body: existing.responseJson };
       }
-      const plan = await installments.create(merchantId, body, request.idempotencyKey!);
+      const attribution = await resolveApiKeyAttribution(
+        store,
+        request.auth!,
+        body.apiKeyId,
+      );
+      const plan = await installments.create(
+        merchantId,
+        body,
+        request.idempotencyKey!,
+        attribution,
+      );
       await store.putIdempotency({
         scope,
         key: request.idempotencyKey!,
@@ -1046,16 +1088,11 @@ export async function buildApp(
   app.get('/v1/installment-plans', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
-    const query = request.query as { status?: string };
+    const query = listInstallmentPlansQuerySchema.parse(request.query);
     const data = await installments.list(
       request.auth!.merchantId,
-      query.status as
-        | 'OPEN'
-        | 'PARTIALLY_PAID'
-        | 'COMPLETED'
-        | 'EXPIRED'
-        | 'CANCELLED'
-        | undefined,
+      query.status,
+      query.apiKeyId,
     );
     return { data };
   });
@@ -1090,11 +1127,13 @@ export async function buildApp(
         }
         return { statusCode: existing.statusCode, body: existing.responseJson };
       }
+      const attribution = await resolveApiKeyAttribution(store, request.auth!);
       const result = await installments.createPartialPayment(
         merchantId,
         id,
         body,
         request.idempotencyKey!,
+        attribution,
       );
       await store.putIdempotency({
         scope,
@@ -1139,6 +1178,7 @@ export async function buildApp(
     const page = await store.listLedgerEntries(request.auth!.merchantId, {
       ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
       limit: query.limit,
+      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
     });
     return {
       data: page.items.map((entry) => ({
@@ -1146,6 +1186,7 @@ export async function buildApp(
         journal_code: entry.journalCode,
         payment_intent_id: entry.paymentIntentId,
         description: entry.description,
+        api_key_id: entry.apiKeyId,
         created_at: entry.createdAt.toISOString(),
         lines: entry.lines.map((line) => ({
           account_code: line.accountCode,
@@ -1255,6 +1296,13 @@ export async function buildApp(
     return reply.status(201).send(reconciliationPublic(result.run, result.discrepancies));
   });
 
+  app.get('/v1/reconciliation/by-api-key', {
+    preHandler: [app.authenticate, app.requireScope('ledger:read')],
+  }, async (request) => {
+    assertFinanceRole(request.auth?.role);
+    return reconciliationByApiKey.summarize(request.auth!.merchantId);
+  });
+
   app.get('/v1/reconciliation/runs/:id', {
     preHandler: [app.authenticate, app.requireScope('ledger:read')],
   }, async (request) => {
@@ -1295,6 +1343,7 @@ export async function buildApp(
     outboxWriter,
     eventBus,
     reconciliation,
+    reconciliationByApiKey,
     rates,
     config,
   };

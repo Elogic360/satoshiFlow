@@ -7,10 +7,12 @@ import type {
   PaymentResponse,
 } from '@satoshiflow/validation';
 import type {
+  ApiKeyAttributionFields,
   AppStore,
   MicroCreditAccountRecord,
   MicroCreditLedgerEntryRecord,
 } from '../store/types.js';
+import { UNATTRIBUTED_API_KEY } from '../lib/api-key-attribution.js';
 import type { PaymentService } from './payments.js';
 
 export interface MicroCreditAccountResponse {
@@ -60,10 +62,14 @@ export class MicroCreditService {
   async createOrGetAccount(
     merchantId: string,
     input: CreateMicroCreditAccountRequest,
+    attribution: ApiKeyAttributionFields = UNATTRIBUTED_API_KEY,
   ): Promise<MicroCreditAccountResponse> {
     const account = await this.store.upsertMicroCreditAccount({
       merchantId,
       customerRef: input.customerRef,
+      apiKeyId: attribution.apiKeyId,
+      apiKeyLabel: attribution.apiKeyLabel,
+      apiKeyBusinessName: attribution.apiKeyBusinessName,
     });
     return toAccountResponse(account);
   }
@@ -83,6 +89,7 @@ export class MicroCreditService {
     accountId: string,
     input: CreateMicroCreditTopupRequest,
     idempotencyKey: string,
+    attribution?: ApiKeyAttributionFields,
   ): Promise<MicroCreditTopupResponse> {
     const account = await this.requireAccount(merchantId, accountId);
     const amountSats = BigInt(input.amountSats);
@@ -105,6 +112,11 @@ export class MicroCreditService {
         externalOrderId: `microcredit-topup:${account.id}:${idempotencyKey}`,
       },
       idempotencyKey,
+      attribution ?? {
+        apiKeyId: account.apiKeyId,
+        apiKeyLabel: account.apiKeyLabel,
+        apiKeyBusinessName: account.apiKeyBusinessName,
+      },
     );
 
     await this.store.createMicroCreditPendingTopup({

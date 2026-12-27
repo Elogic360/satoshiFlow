@@ -190,6 +190,10 @@ model ApiKey {
   keyHash    String    @unique
   /// Public prefix e.g. sf_test_ / sf_live_
   prefix     String
+  /// Optional display label (create request `name` / `label`)
+  label        String?
+  /// Optional per-business attribution name
+  businessName String?
   scopes     String[]
   isLive     Boolean   @default(false)
   revokedAt  DateTime?
@@ -197,7 +201,13 @@ model ApiKey {
   expiresAt  DateTime?
   createdAt  DateTime  @default(now())
 
-  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  merchant              Merchant               @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  paymentIntents        PaymentIntent[]
+  feeObligations        FeeObligation[]
+  microCreditAccounts   MicroCreditAccount[]
+  subscriptions         Subscription[]
+  installmentPlans      InstallmentPlan[]
+  ledgerJournalEntries  LedgerJournalEntry[]
 
   @@index([merchantId])
   @@index([prefix])
@@ -271,10 +281,17 @@ model PaymentIntent {
   metadata        Json?
   checkoutUrl     String?
   expiresAt       DateTime?
+  /// Creating API key (null = dashboard JWT / unattributed)
+  apiKeyId           String?
+  /// Snapshot of ApiKey.label at create time (readable after revoke)
+  apiKeyLabel        String?
+  /// Snapshot of ApiKey.businessName at create time
+  apiKeyBusinessName String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   merchant               Merchant                 @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  apiKey                 ApiKey?                  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   bitcoinAttempts        BitcoinPaymentAttempt[]
   lightningAttempts      LightningPaymentAttempt[]
   feeObligations         FeeObligation[]
@@ -287,6 +304,7 @@ model PaymentIntent {
   @@index([status])
   @@index([externalOrderId])
   @@index([expiresAt])
+  @@index([apiKeyId])
 }
 
 model BitcoinPaymentAttempt {
@@ -374,14 +392,19 @@ model FeeObligation {
   paidAt     DateTime?
   invoiceRef String?
   metadata   Json?
+  apiKeyId           String?
+  apiKeyLabel        String?
+  apiKeyBusinessName String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
   merchant      Merchant       @relation(fields: [merchantId], references: [id], onDelete: Restrict)
   paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+  apiKey        ApiKey?        @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
 
   @@index([merchantId, status])
   @@index([paymentIntentId])
+  @@index([apiKeyId])
 }
 
 // ---------------------------------------------------------------------------
@@ -401,14 +424,19 @@ model MicroCreditAccount {
   balanceMsats       BigInt   @default(0)
   totalCreditedMsats BigInt   @default(0)
   totalDebitedMsats  BigInt   @default(0)
+  apiKeyId           String?
+  apiKeyLabel        String?
+  apiKeyBusinessName String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   merchant Merchant                 @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  apiKey   ApiKey?                  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   entries  MicroCreditLedgerEntry[]
 
   @@unique([merchantId, customerRef])
   @@index([merchantId])
+  @@index([apiKeyId])
 }
 
 /// Append-only micro-credit ledger — UPDATE/DELETE rejected by DB triggers.
@@ -466,15 +494,20 @@ model LedgerJournalEntry {
   nodeProof       Json?
   /// If this entry reverses another, point at the original
   reversesEntryId String?  @unique
+  apiKeyId           String?
+  apiKeyLabel        String?
+  apiKeyBusinessName String?
   createdAt       DateTime @default(now())
 
   paymentIntent PaymentIntent?      @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+  apiKey        ApiKey?             @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   reversesEntry LedgerJournalEntry? @relation("JournalReversal", fields: [reversesEntryId], references: [id], onDelete: Restrict)
   reversedBy    LedgerJournalEntry? @relation("JournalReversal")
   lines         LedgerLine[]
 
   @@unique([paymentIntentId, journalCode])
   @@index([createdAt])
+  @@index([apiKeyId])
 }
 
 /// Append-only journal lines — amount_sats > 0 enforced in SQL; no UPDATE/DELETE
@@ -736,17 +769,22 @@ model Subscription {
   graceEndsAt         DateTime?
   cancelledAt         DateTime?
   metadata            Json?
+  apiKeyId            String?
+  apiKeyLabel         String?
+  apiKeyBusinessName  String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
   merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   plan     BillingPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
   mandate  PaymentMandate?  @relation(fields: [mandateId], references: [id], onDelete: SetNull)
+  apiKey   ApiKey?          @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   cycles   SubscriptionCycle[]
 
   @@index([merchantId, status])
   @@index([nextBillingAt])
   @@index([mandateId])
+  @@index([apiKeyId])
 }
 
 model SubscriptionCycle {
@@ -791,16 +829,21 @@ model InstallmentPlan {
   version           Int                   @default(0)
   idempotencyKey    String
   metadata          Json?
+  apiKeyId           String?
+  apiKeyLabel        String?
+  apiKeyBusinessName String?
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 
   merchant  Merchant             @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   plan      BillingPlan?         @relation(fields: [planId], references: [id], onDelete: SetNull)
+  apiKey    ApiKey?              @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   payments  InstallmentPayment[]
 
   @@unique([merchantId, idempotencyKey])
   @@index([merchantId, status])
   @@index([expiresAt])
+  @@index([apiKeyId])
 }
 
 model InstallmentPayment {
