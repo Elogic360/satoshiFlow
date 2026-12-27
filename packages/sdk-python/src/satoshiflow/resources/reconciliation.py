@@ -31,3 +31,9 @@ class ReconciliationResource:
             method="GET",
             path=f"/v1/reconciliation/runs/{quote(id, safe='')}",
         )
+
+    def by_api_key(self) -> Any:
+        return self._http.request(
+            method="GET",
+            path="/v1/reconciliation/by-api-key",
+        )

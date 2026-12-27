@@ -82,6 +82,13 @@ export {
   createStubDunningRetryDeps,
   createStubInstallmentExpiryDeps,
 } from './runtime-stores.js';
+export {
+  wrapAppStoreForWorker,
+  createPrismaOnchainWatchStore,
+  createPrismaLightningWatchStore,
+  createPrismaOutboxRelayStore,
+  createPrismaExpirePaymentsStore,
+} from './app-store-adapters.js';
 
 import { QUEUE_NAMES } from '@satoshiflow/contracts';
 import { loadConfig } from '@satoshiflow/config';
@@ -127,6 +134,7 @@ import {
   type InstallmentExpiryDeps,
 } from './installments/expiry-worker.js';
 import { startWorkerMetricsServer } from './metrics-server.js';
+import { wrapAppStoreForWorker, type WorkerAppStore } from './app-store-adapters.js';
 import { buildWorkerRuntimeStores } from './runtime-stores.js';
 
 /** Queue names for the eight consumers started by `startWorkerRuntime`. */
@@ -274,10 +282,33 @@ export async function main(): Promise<void> {
   console.log(`Worker metrics listening on :${metricsPort}/metrics`);
 
   const connection = { url: config.env.REDIS_URL };
-  const stores = buildWorkerRuntimeStores({
+  let disconnectStore: (() => Promise<void>) | undefined;
+  let stores = buildWorkerRuntimeStores({
     env: config.env,
     connection,
   });
+
+  const databaseUrl = config.env.DATABASE_URL ?? process.env['DATABASE_URL'] ?? '';
+  if (databaseUrl) {
+    try {
+      const { createAppStore } = await import('@satoshiflow/api');
+      const created = await createAppStore({ DATABASE_URL: databaseUrl });
+      disconnectStore = created.disconnect;
+      if (created.kind === 'prisma') {
+        const wrapped = wrapAppStoreForWorker(created.store as unknown as WorkerAppStore);
+        stores = buildWorkerRuntimeStores({
+          env: config.env,
+          connection,
+          stores: wrapped,
+        });
+        console.log('Worker stores: Prisma/Postgres');
+      } else {
+        console.log('Worker stores: in-memory fallback (DATABASE_URL unreachable)');
+      }
+    } catch (error) {
+      console.error('Failed to initialize Prisma worker stores; using stubs', error);
+    }
+  }
 
   const runtime = startWorkerRuntime({
     redisUrl: config.env.REDIS_URL,
@@ -285,6 +316,7 @@ export async function main(): Promise<void> {
     onShutdown: async () => {
       await Promise.allSettled([
         stores.outbox.webhookQueue.close(),
+        disconnectStore ? disconnectStore() : Promise.resolve(),
         new Promise<void>((resolve, reject) => {
           metricsServer.close((err) => (err ? reject(err) : resolve()));
         }),

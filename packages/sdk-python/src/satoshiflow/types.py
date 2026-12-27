@@ -320,6 +320,32 @@ class ReconciliationDiscrepancy(TypedDict, total=False):
     created_at: str
 
 
+class ReconciliationByApiKeyBusiness(TypedDict):
+    apiKeyId: str | None
+    keyPrefix: str | None
+    label: str | None
+    businessName: str | None
+    paymentCount: int
+    settledMerchantMsat: str
+    feeObligationMsat: str
+    settledFeeMsat: str
+    discrepancyMsat: str
+    status: str
+
+
+class ReconciliationByApiKeyResponse(TypedDict):
+    businesses: list[ReconciliationByApiKeyBusiness]
+    allBusinesses: ReconciliationByApiKeyBusiness
+
+
+class ApiKeyPublic(TypedDict, total=False):
+    id: str
+    prefix: str
+    label: str | None
+    businessName: str | None
+    scopes: list[str]
+
+
 class ReconciliationRun(TypedDict):
     id: str
     merchant_id: str | None

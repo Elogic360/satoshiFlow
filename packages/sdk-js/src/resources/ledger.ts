@@ -7,10 +7,12 @@ export class LedgerResource {
   async listEntries(options?: {
     cursor?: string;
     limit?: number;
+    apiKeyId?: string;
   }): Promise<ListLedgerEntriesResult> {
     const params = new URLSearchParams();
     if (options?.cursor) params.set('cursor', options.cursor);
     if (options?.limit !== undefined) params.set('limit', String(options.limit));
+    if (options?.apiKeyId) params.set('apiKeyId', options.apiKeyId);
     const qs = params.toString();
     return this.http.request<ListLedgerEntriesResult>({
       method: 'GET',

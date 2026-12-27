@@ -28,10 +28,16 @@ export class SubscriptionsResource {
     });
   }
 
-  async list(options?: { status?: SubscriptionStatus }): Promise<ListSubscriptionsResult> {
+  async list(options?: {
+    status?: SubscriptionStatus;
+    apiKeyId?: string;
+  }): Promise<ListSubscriptionsResult> {
     const params = new URLSearchParams();
     if (options?.status) {
       params.set('status', options.status);
+    }
+    if (options?.apiKeyId) {
+      params.set('apiKeyId', options.apiKeyId);
     }
     const qs = params.toString();
     return this.http.request<ListSubscriptionsResult>({

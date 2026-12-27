@@ -56,6 +56,9 @@ importers:
       '@fastify/swagger-ui':
         specifier: ^6.1.5
         version: 6.1.5
+      '@prisma/client':
+        specifier: ^6.19.3
+        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
       '@satoshiflow/blockchain':
         specifier: workspace:*
         version: link:../../packages/blockchain
@@ -279,6 +282,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@satoshiflow/api':
+        specifier: workspace:*
+        version: link:../api
       '@satoshiflow/blockchain':
         specifier: workspace:*
         version: link:../../packages/blockchain

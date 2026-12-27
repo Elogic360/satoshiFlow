@@ -32,10 +32,16 @@ export class InstallmentPlansResource {
     });
   }
 
-  async list(options?: { status?: InstallmentPlanStatus }): Promise<ListInstallmentPlansResult> {
+  async list(options?: {
+    status?: InstallmentPlanStatus;
+    apiKeyId?: string;
+  }): Promise<ListInstallmentPlansResult> {
     const params = new URLSearchParams();
     if (options?.status) {
       params.set('status', options.status);
+    }
+    if (options?.apiKeyId) {
+      params.set('apiKeyId', options.apiKeyId);
     }
     const qs = params.toString();
     return this.http.request<ListInstallmentPlansResult>({

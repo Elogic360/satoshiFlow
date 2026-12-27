@@ -6,6 +6,8 @@ export {
   type ReadinessResult,
 } from './health.js';
 export { MemoryStore } from './store/memory-store.js';
+export { PrismaStore } from './store/prisma-store.js';
+export { createAppStore, type CreateAppStoreResult } from './store/create-store.js';
 export type { AppStore } from './store/types.js';
 export {
   hashPassword,
@@ -29,6 +31,7 @@ export { WebhookService, buildSignedWebhookHeaders, WEBHOOK_QUEUE_NAME } from '.
 import { Queue } from 'bullmq';
 import { QUEUE_NAMES } from '@satoshiflow/contracts';
 import { buildApp } from './app.js';
+import { createAppStore } from './store/create-store.js';
 import type { WebhookDeliveryJob } from './services/webhooks.js';
 
 export async function main(): Promise<void> {
@@ -37,10 +40,23 @@ export async function main(): Promise<void> {
   const webhookQueue = new Queue<WebhookDeliveryJob>(QUEUE_NAMES[2], { connection });
   const onchainWatchQueue = new Queue(QUEUE_NAMES[0], { connection });
   const lightningWatchQueue = new Queue(QUEUE_NAMES[1], { connection });
-  const app = await buildApp({ webhookQueue, onchainWatchQueue, lightningWatchQueue });
+  const created = await createAppStore({
+    DATABASE_URL: process.env['DATABASE_URL'] ?? '',
+  });
+  const app = await buildApp({
+    store: created.store,
+    webhookQueue,
+    onchainWatchQueue,
+    lightningWatchQueue,
+  });
+  app.addHook('onClose', async () => {
+    if (created.disconnect) {
+      await created.disconnect();
+    }
+  });
   const port = app.services.config.env.PORT;
   await app.listen({ port, host: '0.0.0.0' });
-  app.log.info(`SatoshiFlow API listening on :${port}`);
+  app.log.info(`SatoshiFlow API listening on :${port} (store=${created.kind})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

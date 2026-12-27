@@ -86,6 +86,17 @@ export interface ListPaymentsResult {
   next_cursor: string | null;
 }
 
+export interface ApiKeyPublic {
+  id: string;
+  prefix: string;
+  label?: string | null;
+  businessName?: string | null;
+  business_name?: string | null;
+  scopes: string[];
+  is_live?: boolean;
+  isLive?: boolean;
+}
+
 export interface CancelPaymentResult {
   id: string;
   status: PaymentStatus;
@@ -372,6 +383,24 @@ export interface MicroCreditDebitResult {
 export interface CreateReconciliationRunInput {
   merchantId?: string;
   paymentIds?: string[];
+}
+
+export interface ReconciliationByApiKeyBusiness {
+  apiKeyId: string | null;
+  keyPrefix: string | null;
+  label: string | null;
+  businessName: string | null;
+  paymentCount: number;
+  settledMerchantMsat: string;
+  feeObligationMsat: string;
+  settledFeeMsat: string;
+  discrepancyMsat: string;
+  status: 'CLEAN' | 'DISCREPANCIES_FOUND';
+}
+
+export interface ReconciliationByApiKeyResponse {
+  businesses: ReconciliationByApiKeyBusiness[];
+  allBusinesses: ReconciliationByApiKeyBusiness;
 }
 
 export interface ReconciliationRun {
