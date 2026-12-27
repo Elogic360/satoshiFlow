@@ -76,7 +76,11 @@ import { CheckoutEventBus } from './services/event-bus.js';
 import { OutboxWriter } from './services/outbox-writer.js';
 import { ReconciliationEngine } from './services/reconciliation-engine.js';
 import { ReconciliationByApiKeyService } from './services/reconciliation-by-api-key.js';
-import { resolveApiKeyAttribution } from './lib/api-key-attribution.js';
+import {
+  resolveApiKeyAttribution,
+  resolveListApiKeyFilter,
+  resolveViewerApiKeyId,
+} from './lib/api-key-attribution.js';
 import { registerCheckoutRoutes } from './routes/checkout-events.js';
 import { MemoryStore } from './store/memory-store.js';
 import { createLiveProbes, type LiveProbeHandles } from './readiness-probes.js';
@@ -661,18 +665,24 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return payments.get(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return payments.get(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.get('/v1/payments', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const query = listPaymentsQuerySchema.parse(request.query);
+    const apiKeyId = resolveListApiKeyFilter(request.auth!, query.apiKeyId);
     return payments.list(request.auth!.merchantId, {
       ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
       limit: query.limit,
       ...(query.status !== undefined ? { status: query.status } : {}),
-      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
+      ...(apiKeyId !== undefined ? { apiKeyId } : {}),
     });
   });
 
@@ -680,13 +690,25 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return payments.cancel(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return payments.cancel(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.get('/v1/payments/:id/bitcoin/pay-to-many', {
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const { id } = request.params as { id: string };
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    // Enforce business-key isolation before exposing rail details.
+    await payments.get(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
     const result = await bitcoinRail.getPayToMany(request.auth!.merchantId, id);
     return {
       payment_id: result.payment_id,
@@ -758,6 +780,12 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const { id } = request.params as { id: string };
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    await payments.get(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
     return lightningRail.getLightningDetails(request.auth!.merchantId, id);
   });
 
@@ -765,8 +793,9 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const query = listFeeObligationsQuerySchema.parse(request.query);
+    const apiKeyId = resolveListApiKeyFilter(request.auth!, query.apiKeyId);
     const obligations = await store.listFeeObligations(request.auth!.merchantId, {
-      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
+      ...(apiKeyId !== undefined ? { apiKeyId } : {}),
     });
     return {
       data: obligations.map((o) => ({
@@ -845,9 +874,10 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const query = apiKeyIdQuerySchema.parse(request.query);
+    const apiKeyId = resolveListApiKeyFilter(request.auth!, query.apiKeyId);
     const data = await microcredits.listAccounts(
       request.auth!.merchantId,
-      query.apiKeyId ? { apiKeyId: query.apiKeyId } : undefined,
+      apiKeyId ? { apiKeyId } : undefined,
     );
     return { data };
   });
@@ -856,7 +886,12 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return microcredits.getAccount(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return microcredits.getAccount(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.post('/v1/microcredits/accounts/:id/topup', {
@@ -868,12 +903,14 @@ export async function buildApp(
     const { id } = request.params as { id: string };
     const body = createMicroCreditTopupRequestSchema.parse(request.body);
     const attribution = await resolveApiKeyAttribution(store, request.auth!);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
     const result = await microcredits.createTopup(
       request.auth!.merchantId,
       id,
       body,
       request.idempotencyKey!,
       attribution,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
     );
     return reply.status(201).send(result);
   });
@@ -886,11 +923,13 @@ export async function buildApp(
     }
     const { id } = request.params as { id: string };
     const body = debitMicroCreditRequestSchema.parse(request.body);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
     const result = await microcredits.debit(
       request.auth!.merchantId,
       id,
       body,
       request.idempotencyKey!,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
     );
     return reply.status(result.replay ? 200 : 201).send(result);
   });
@@ -1003,10 +1042,11 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const query = listSubscriptionsQuerySchema.parse(request.query);
+    const apiKeyId = resolveListApiKeyFilter(request.auth!, query.apiKeyId);
     const data = await subscriptions.list(
       request.auth!.merchantId,
       query.status,
-      query.apiKeyId,
+      apiKeyId,
     );
     return { data };
   });
@@ -1015,28 +1055,48 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return subscriptions.get(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return subscriptions.get(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.post('/v1/subscriptions/:id/pause', {
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return subscriptions.pause(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return subscriptions.pause(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.post('/v1/subscriptions/:id/resume', {
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return subscriptions.resume(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return subscriptions.resume(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.post('/v1/subscriptions/:id/cancel', {
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return subscriptions.cancel(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return subscriptions.cancel(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.post('/v1/subscriptions/:id/renew', {
@@ -1048,12 +1108,14 @@ export async function buildApp(
     const { id } = request.params as { id: string };
     const body = renewSubscriptionSchema.parse(request.body ?? {});
     const attribution = await resolveApiKeyAttribution(store, request.auth!);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
     const result = await subscriptions.renew(
       request.auth!.merchantId,
       id,
       body,
       request.idempotencyKey ?? `renew-${id}-${Date.now()}`,
       attribution,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
     );
     return reply.status(body.preview ? 200 : 201).send(result);
   });
@@ -1109,10 +1171,11 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const query = listInstallmentPlansQuerySchema.parse(request.query);
+    const apiKeyId = resolveListApiKeyFilter(request.auth!, query.apiKeyId);
     const data = await installments.list(
       request.auth!.merchantId,
       query.status,
-      query.apiKeyId,
+      apiKeyId,
     );
     return { data };
   });
@@ -1121,7 +1184,12 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('payments:read')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return installments.get(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return installments.get(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.post('/v1/installment-plans/:id/payments', {
@@ -1148,12 +1216,14 @@ export async function buildApp(
         return { statusCode: existing.statusCode, body: existing.responseJson };
       }
       const attribution = await resolveApiKeyAttribution(store, request.auth!);
+      const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
       const result = await installments.createPartialPayment(
         merchantId,
         id,
         body,
         request.idempotencyKey!,
         attribution,
+        viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
       );
       await store.putIdempotency({
         scope,
@@ -1173,21 +1243,37 @@ export async function buildApp(
   }, async (request) => {
     const { id } = request.params as { id: string };
     const body = recordInstallmentSettlementSchema.parse(request.body);
-    return installments.recordSettlement(request.auth!.merchantId, id, body);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return installments.recordSettlement(
+      request.auth!.merchantId,
+      id,
+      body,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.post('/v1/installment-plans/:id/cancel', {
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return installments.cancel(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return installments.cancel(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   app.post('/v1/installment-plans/:id/expire', {
     preHandler: [app.authenticate, app.requireScope('payments:write')],
   }, async (request) => {
     const { id } = request.params as { id: string };
-    return installments.expirePlan(request.auth!.merchantId, id);
+    const viewerApiKeyId = resolveViewerApiKeyId(request.auth!);
+    return installments.expirePlan(
+      request.auth!.merchantId,
+      id,
+      viewerApiKeyId ? { apiKeyId: viewerApiKeyId } : undefined,
+    );
   });
 
   // --- Ledger ---
@@ -1195,10 +1281,11 @@ export async function buildApp(
     preHandler: [app.authenticate, app.requireScope('ledger:read')],
   }, async (request) => {
     const query = listLedgerEntriesQuerySchema.parse(request.query);
+    const apiKeyId = resolveListApiKeyFilter(request.auth!, query.apiKeyId);
     const page = await store.listLedgerEntries(request.auth!.merchantId, {
       ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
       limit: query.limit,
-      ...(query.apiKeyId !== undefined ? { apiKeyId: query.apiKeyId } : {}),
+      ...(apiKeyId !== undefined ? { apiKeyId } : {}),
     });
     return {
       data: page.items.map((entry) => ({
@@ -1321,11 +1408,12 @@ export async function buildApp(
   }, async (request) => {
     assertFinanceRole(request.auth?.role);
     const query = apiKeyIdQuerySchema.parse(request.query);
+    const apiKeyId = resolveListApiKeyFilter(request.auth!, query.apiKeyId);
     const runs = await store.listReconciliationRuns(request.auth!.merchantId);
-    const filtered = query.apiKeyId
+    const filtered = apiKeyId
       ? runs.filter((run) => {
           const summary = run.summary as { apiKeyId?: string | null } | null;
-          return summary?.apiKeyId === query.apiKeyId;
+          return summary?.apiKeyId === apiKeyId;
         })
       : runs;
     const data = await Promise.all(
@@ -1342,9 +1430,10 @@ export async function buildApp(
   }, async (request) => {
     assertFinanceRole(request.auth?.role);
     const query = apiKeyIdQuerySchema.parse(request.query);
+    const apiKeyId = resolveListApiKeyFilter(request.auth!, query.apiKeyId);
     return reconciliationByApiKey.summarize(
       request.auth!.merchantId,
-      query.apiKeyId,
+      apiKeyId,
     );
   });
 

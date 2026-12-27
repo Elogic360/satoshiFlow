@@ -312,6 +312,57 @@ export class MemoryStore implements AppStore {
     return created;
   }
 
+  async createPaymentWithFeeObligation(
+    payment: Omit<
+      PaymentIntentRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'requiredConfirmations'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
+      feeMsats?: bigint | null;
+      requiredConfirmations?: number;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    },
+    feeObligation: (Omit<
+      FeeObligationRecord,
+      | 'createdAt'
+      | 'updatedAt'
+      | 'feeMsats'
+      | 'settlementPaymentHash'
+      | 'apiKeyId'
+      | 'apiKeyLabel'
+      | 'apiKeyBusinessName'
+    > & {
+      feeMsats?: bigint | null;
+      settlementPaymentHash?: string | null;
+      apiKeyId?: string | null;
+      apiKeyLabel?: string | null;
+      apiKeyBusinessName?: string | null;
+    }) | null,
+  ): Promise<{ payment: PaymentIntentRecord; feeObligation: FeeObligationRecord | null }> {
+    // PaymentIntent MUST be persisted before FeeObligation (FK order).
+    let created = await this.createPayment(payment);
+    if (!feeObligation) {
+      return { payment: created, feeObligation: null };
+    }
+    const obligation = await this.createFeeObligation({
+      ...feeObligation,
+      paymentIntentId: created.id,
+    });
+    created =
+      (await this.patchPayment(created.merchantId, created.id, {
+        feeObligationId: obligation.id,
+        feePaymentStatus: 'FEE_OBLIGATION_RECORDED',
+      })) ?? created;
+    return { payment: created, feeObligation: obligation };
+  }
+
   async getPayment(merchantId: string, paymentId: string): Promise<PaymentIntentRecord | null> {
     const payment = this.payments.get(paymentId);
     if (!payment || payment.merchantId !== merchantId) {

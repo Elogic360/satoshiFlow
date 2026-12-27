@@ -150,8 +150,12 @@ export class SubscriptionService {
     return response;
   }
 
-  async get(merchantId: string, id: string): Promise<SubscriptionResponse> {
-    return toSubscriptionResponse(await this.requireSubscription(merchantId, id));
+  async get(
+    merchantId: string,
+    id: string,
+    options?: { apiKeyId?: string },
+  ): Promise<SubscriptionResponse> {
+    return toSubscriptionResponse(await this.requireSubscription(merchantId, id, options?.apiKeyId));
   }
 
   async list(
@@ -166,8 +170,12 @@ export class SubscriptionService {
     return items.map(toSubscriptionResponse);
   }
 
-  async pause(merchantId: string, id: string): Promise<SubscriptionResponse> {
-    const sub = await this.requireSubscription(merchantId, id);
+  async pause(
+    merchantId: string,
+    id: string,
+    options?: { apiKeyId?: string },
+  ): Promise<SubscriptionResponse> {
+    const sub = await this.requireSubscription(merchantId, id, options?.apiKeyId);
     if (sub.status === 'CANCELLED' || sub.status === 'EXPIRED') {
       throw new SatoshiFlowError({
         code: 'CONFLICT',
@@ -178,8 +186,12 @@ export class SubscriptionService {
     return toSubscriptionResponse(updated!);
   }
 
-  async resume(merchantId: string, id: string): Promise<SubscriptionResponse> {
-    const sub = await this.requireSubscription(merchantId, id);
+  async resume(
+    merchantId: string,
+    id: string,
+    options?: { apiKeyId?: string },
+  ): Promise<SubscriptionResponse> {
+    const sub = await this.requireSubscription(merchantId, id, options?.apiKeyId);
     if (sub.status !== 'PAUSED') {
       throw new SatoshiFlowError({
         code: 'CONFLICT',
@@ -190,8 +202,12 @@ export class SubscriptionService {
     return toSubscriptionResponse(updated!);
   }
 
-  async cancel(merchantId: string, id: string): Promise<SubscriptionResponse> {
-    const sub = await this.requireSubscription(merchantId, id);
+  async cancel(
+    merchantId: string,
+    id: string,
+    options?: { apiKeyId?: string },
+  ): Promise<SubscriptionResponse> {
+    const sub = await this.requireSubscription(merchantId, id, options?.apiKeyId);
     if (sub.status === 'CANCELLED') {
       return toSubscriptionResponse(sub);
     }
@@ -226,8 +242,9 @@ export class SubscriptionService {
     input: RenewSubscriptionRequest,
     idempotencyKey: string,
     attribution?: ApiKeyAttributionFields,
+    options?: { apiKeyId?: string },
   ): Promise<RenewSubscriptionResult> {
-    const sub = await this.requireSubscription(merchantId, id);
+    const sub = await this.requireSubscription(merchantId, id, options?.apiKeyId);
     const plan = await this.requireRecurringPlan(merchantId, sub.planId);
     const now = this.now();
     const periodStart = sub.currentPeriodEnd;
@@ -532,9 +549,10 @@ export class SubscriptionService {
   private async requireSubscription(
     merchantId: string,
     id: string,
+    apiKeyId?: string,
   ): Promise<SubscriptionRecord> {
     const sub = await this.store.getSubscription(merchantId, id);
-    if (!sub) {
+    if (!sub || (apiKeyId && sub.apiKeyId !== apiKeyId)) {
       throw new SatoshiFlowError({ code: 'NOT_FOUND', message: 'Subscription not found' });
     }
     return sub;
