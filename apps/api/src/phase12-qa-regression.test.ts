@@ -465,14 +465,67 @@ describe('QA regression: Business API-key isolation', () => {
   });
 });
 
-describe('QA regression: Dashboard favicon', () => {
-  it('ships favicon.svg, favicon.ico, and HTML icon links', () => {
+describe('QA regression: Dashboard favicon & brand kit', () => {
+  it('ships the full Electric Lightning Conduit favicon / PWA / OG suite', () => {
     const html = readFileSync(join(repoRoot, 'apps/dashboard/index.html'), 'utf8');
-    expect(html).toMatch(/rel="icon"[^>]*href="\/favicon\.svg"/);
-    expect(html).toMatch(/rel="alternate icon"[^>]*href="\/favicon\.ico"/);
-    expect(existsSync(join(repoRoot, 'apps/dashboard/public/favicon.svg'))).toBe(true);
-    expect(existsSync(join(repoRoot, 'apps/dashboard/public/favicon.ico'))).toBe(true);
+    expect(html).toMatch(/rel="icon"[^>]*href="\/favicon\.ico"[^>]*sizes="any"/);
+    expect(html).toMatch(/rel="icon"[^>]*type="image\/svg\+xml"[^>]*href="\/favicon\.svg"/);
+    expect(html).toMatch(/href="\/favicon-32x32\.png"/);
+    expect(html).toMatch(/href="\/favicon-16x16\.png"/);
+    expect(html).toMatch(/rel="apple-touch-icon"[^>]*href="\/apple-touch-icon\.png"/);
+    expect(html).toMatch(/rel="mask-icon"[^>]*href="\/safari-pinned-tab\.svg"[^>]*color="#090C11"/);
+    expect(html).toMatch(/rel="manifest"[^>]*href="\/site\.webmanifest"/);
+    expect(html).toMatch(/name="theme-color"[^>]*content="#090C11"/);
+    expect(html).toMatch(/name="theme-color"[^>]*content="#FFFFFF"/);
+    expect(html).toMatch(/property="og:image"[^>]*content="\/og-image\.png"/);
+    expect(html).toMatch(/name="twitter:image"[^>]*content="\/og-image\.png"/);
+
+    const required = [
+      'favicon.svg',
+      'favicon.ico',
+      'favicon-16x16.png',
+      'favicon-32x32.png',
+      'favicon-48x48.png',
+      'apple-touch-icon.png',
+      'safari-pinned-tab.svg',
+      'icon-192.png',
+      'icon-512.png',
+      'icon-maskable-512.png',
+      'site.webmanifest',
+      'og-image.png',
+    ];
+    for (const file of required) {
+      expect(existsSync(join(repoRoot, 'apps/dashboard/public', file))).toBe(true);
+      expect(existsSync(join(repoRoot, 'apps/checkout/public', file))).toBe(true);
+    }
+
     const svg = readFileSync(join(repoRoot, 'apps/dashboard/public/favicon.svg'), 'utf8');
-    expect(svg).toMatch(/SatoshiFlow|<svg/);
+    expect(svg).toMatch(/Satomoto Flow|<svg/);
+    expect(svg).toMatch(/prefers-color-scheme:\s*light/);
+    expect(svg).toMatch(/rx="22"/);
+
+    const manifest = JSON.parse(
+      readFileSync(join(repoRoot, 'apps/dashboard/public/site.webmanifest'), 'utf8'),
+    ) as { name: string; short_name: string; theme_color: string; background_color: string; display: string };
+    expect(manifest.name).toBe('Satomoto Flow');
+    expect(manifest.short_name).toBe('Satomoto');
+    expect(manifest.theme_color).toBe('#090C11');
+    expect(manifest.background_color).toBe('#090C11');
+    expect(manifest.display).toBe('standalone');
+
+    expect(existsSync(join(repoRoot, 'assets/brand/icon-mark-dark.svg'))).toBe(true);
+    expect(existsSync(join(repoRoot, 'assets/brand/icon-mark-light.svg'))).toBe(true);
+    expect(existsSync(join(repoRoot, 'assets/brand/icon-mark-animated-dark.svg'))).toBe(true);
+    expect(existsSync(join(repoRoot, 'assets/brand/icon-mark-animated-light.svg'))).toBe(true);
+    expect(existsSync(join(repoRoot, 'assets/brand/icon-mark-transparent.svg'))).toBe(true);
+    expect(existsSync(join(repoRoot, 'assets/brand/safari-pinned-tab.svg'))).toBe(true);
+    expect(existsSync(join(repoRoot, 'assets/brand/icon-512.png'))).toBe(true);
+    expect(existsSync(join(repoRoot, 'assets/brand/README.md'))).toBe(true);
+    expect(existsSync(join(repoRoot, 'scripts/generate-brand-icons.mjs'))).toBe(true);
+
+    const checkoutHtml = readFileSync(join(repoRoot, 'apps/checkout/index.html'), 'utf8');
+    expect(checkoutHtml).toMatch(/rel="icon"[^>]*href="\/favicon\.ico"/);
+    expect(checkoutHtml).toMatch(/rel="manifest"[^>]*href="\/site\.webmanifest"/);
+    expect(checkoutHtml).toMatch(/property="og:image"[^>]*content="\/og-image\.png"/);
   });
 });

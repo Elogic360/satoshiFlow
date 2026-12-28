@@ -1,5 +1,6 @@
 import { NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.js';
+import { SatomotoFlowLogo } from '../pages/landing/SatomotoFlowLogo.js';
 
 const NAV = [
   { to: '/dashboard', label: 'Overview', end: true },
@@ -25,10 +26,9 @@ export function SidebarLayout() {
       <aside className="sidebar">
         <div className="stack">
           <div className="brand">
-            <div className="brand-mark">₿</div>
+            <SatomotoFlowLogo variant="conduit" size={36} theme="dark" showWordmark={false} />
             <div>
-              <h1>SatoshiFlow</h1>
-              <p>Merchant Portal</p>
+              <p className="brand-subtitle">Merchant Portal</p>
             </div>
           </div>
           <nav className="nav-list" aria-label="Main">

@@ -40,7 +40,7 @@ describe('LandingPage', () => {
     expect(screen.getByText(/Non-custodial: merchant node receives directly/i)).toBeInTheDocument();
   });
 
-  it('renders Satomoto Flow conduit lockups and previews the payment-confirmed burst', async () => {
+  it('renders mark-only conduit lockups, floating nav, engineered footer, and burst preview', async () => {
     const client = new DashboardApiClient('http://localhost:0');
     const { container } = render(
       <MemoryRouter>
@@ -51,15 +51,26 @@ describe('LandingPage', () => {
     );
 
     expect(screen.getByRole('link', { name: 'Satomoto Flow home' })).toHaveAttribute('href', '/');
-    expect(container.querySelector('.landing-kicker')).toHaveTextContent('Satomoto Flow');
-    expect(container.querySelector('.landing-footer')).toHaveTextContent('Satomoto Flow');
-    expect(container.querySelectorAll('[data-variant="conduit"]')).toHaveLength(3);
+    expect(container.querySelector('.landing-nav')).toBeInTheDocument();
+    expect(container.querySelector('.landing-kicker')).toBeNull();
+    expect(container.querySelectorAll('.satomoto-wordmark')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-variant="conduit"][data-mark-only="true"]')).toHaveLength(3);
+    expect(screen.getAllByRole('img', { name: 'Satomoto Flow' }).length).toBeGreaterThanOrEqual(3);
+
+    expect(container.querySelector('.landing-footer')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Platform' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Developers' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Trust and architecture' })).toBeInTheDocument();
+    expect(screen.getByText(/Keys stay on merchant-controlled infrastructure/i)).toBeInTheDocument();
+    expect(screen.getByText(/© 2026/i)).toBeInTheDocument();
+    expect(screen.getByText('Bitcoin On-Chain')).toBeInTheDocument();
+    expect(container.querySelector('.landing-footer-accent')).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Preview confirmation/i }));
     expect(screen.getByRole('status')).toHaveTextContent(/Payment confirmed/i);
 
-    await user.click(container.querySelector('.landing-footer canvas') as HTMLCanvasElement);
+    await user.click(container.querySelector('.landing-footer .satomoto-mark') as SVGElement);
     expect(screen.getByRole('status')).toHaveTextContent(/Payment confirmed/i);
   });
 });

@@ -59,8 +59,9 @@ function LandingNav({
       <Link to="/" className="landing-brand" aria-label="Satomoto Flow home">
         <SatomotoFlowLogo
           variant="conduit"
-          size={38}
+          size={34}
           theme={onDark ? 'dark' : 'light'}
+          showWordmark={false}
           scrollProgress={progress}
           burstTrigger={burstTrigger}
           onPaymentConfirmed={onPaymentConfirmed}
@@ -68,6 +69,15 @@ function LandingNav({
         />
       </Link>
       <nav className="landing-nav-links" aria-label="Landing">
+        <a className="landing-nav-link" href="#modes">
+          Modes
+        </a>
+        <a className="landing-nav-link" href="#architecture">
+          Architecture
+        </a>
+        <a className="landing-nav-link" href="#developers">
+          Developers
+        </a>
         {auth.isAuthenticated ? (
           <Link className="landing-btn landing-btn-primary" to="/dashboard">
             Dashboard
@@ -222,9 +232,6 @@ payments = client.payments.list({"limit": 10})`,
                 onPaymentConfirmed={handlePaymentConfirmed}
                 className="landing-hero-mark"
               />
-              <p className="landing-kicker">
-                Satomoto <span>Flow</span>
-              </p>
             </div>
             <div className="hero-settle-demo">
               <button
@@ -259,7 +266,9 @@ payments = client.payments.list({"limit": 10})`,
                 Explore Architecture
               </a>
             </div>
-            <MetricCounters />
+            <div id="pricing">
+              <MetricCounters />
+            </div>
             <p className="hero-motif-line" aria-hidden="true">
               <span className="motif-dollar">$</span>
               <span>priced commerce</span>
@@ -357,15 +366,59 @@ payments = client.payments.list({"limit": 10})`,
       </RevealSection>
 
       <footer className="landing-footer">
-        <div className="landing-footer-brand">
-          <SatomotoFlowLogo variant="conduit" size={34} theme="light" onPaymentConfirmed={handlePaymentConfirmed} />
-          <span>merchant-direct Bitcoin & Lightning</span>
+        <div className="landing-footer-accent" aria-hidden="true" />
+        <div className="landing-footer-inner">
+          <div className="landing-footer-grid">
+            <div className="landing-footer-brand-col">
+              <SatomotoFlowLogo
+                variant="conduit"
+                size={44}
+                theme="dark"
+                showWordmark={false}
+                onPaymentConfirmed={handlePaymentConfirmed}
+              />
+              <p className="landing-footer-summary">
+                Non-custodial Bitcoin & Lightning payment infrastructure — merchant-direct settlement, zero custody.
+              </p>
+              <ul className="landing-footer-badges" aria-label="Protocol badges">
+                <li>Bitcoin On-Chain</li>
+                <li>Lightning</li>
+                <li>Stablecoin-Ready</li>
+                <li>Non-Custodial</li>
+              </ul>
+            </div>
+
+            <nav className="landing-footer-col" aria-label="Platform">
+              <h3>Platform</h3>
+              <a href="#modes">Payment Modes</a>
+              <a href="#architecture">Architecture</a>
+              <a href="#pricing">Pricing</a>
+              <Link to="/login">Merchant Dashboard</Link>
+              <Link to="/register">Create Account</Link>
+            </nav>
+
+            <nav className="landing-footer-col" aria-label="Developers">
+              <h3>Developers</h3>
+              <a href="#developers">SDK Quickstart</a>
+              <a href="#developers">TypeScript / JS SDK</a>
+              <a href="#developers">Python SDK</a>
+              <a href="#architecture">OpenAPI & Webhooks</a>
+              <a href={`${apiBase}/v1/openapi.json`}>OpenAPI docs</a>
+            </nav>
+
+            <nav className="landing-footer-col" aria-label="Trust and architecture">
+              <h3>Trust & Architecture</h3>
+              <a href="#architecture">Zero-Custody Routing</a>
+              <a href="#modes">Atomic 99.5% / 0.5% Split</a>
+              <a href="#architecture">Per-Business Reconciliation</a>
+            </nav>
+          </div>
+
+          <div className="landing-footer-bar">
+            <span>© 2026 Satomoto Flow</span>
+            <span>Keys stay on merchant-controlled infrastructure</span>
+          </div>
         </div>
-        <nav aria-label="Footer">
-          <Link to="/login">Sign In</Link>
-          <Link to="/register">Register</Link>
-          <a href={`${apiBase}/v1/openapi.json`}>OpenAPI docs</a>
-        </nav>
       </footer>
     </div>
   );

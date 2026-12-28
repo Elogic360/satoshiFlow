@@ -1,0 +1,49 @@
+@keyframes satomoto-conduit-pulse {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: -219.88;
+  }
+}
+
+@keyframes satomoto-burst-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(0.55);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+.satomoto-conduit-pulse {
+  animation: satomoto-conduit-pulse var(--conduit-pulse-duration, 3s) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
+}
+
+.satomoto-burst-ring {
+  transform-origin: 71px 63px;
+  transform-box: fill-box;
+  animation: satomoto-burst-ring 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.satomoto-logo.is-bursting .satomoto-mark {
+  filter: drop-shadow(0 0 14px rgba(103, 232, 249, 0.55));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .satomoto-conduit-pulse {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .satomoto-burst-ring {
+    animation-duration: 0.2s !important;
+  }
+
+  .satomoto-logo .satomoto-mark {
+    transition: none !important;
+  }
+}
