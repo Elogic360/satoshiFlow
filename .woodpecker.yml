@@ -1,0 +1,83 @@
+# SatoshiFlow — Woodpecker CI (self-hosted)
+#
+# Runs on a staging VPS or maintainer PC — NEVER on the live payment server.
+# See docs/runbooks/SELF_HOSTED_CI.md
+#
+# Triggers: push to main, and all pull requests.
+# Image: node:22-bookworm-slim (matches packageManager pnpm@10.33.4 / engines.node >=20).
+
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+
+# Optional Postgres/Redis for integration tests.
+# Uncomment the `services:` block and the `test-integration` step below when you want
+# them. Keeping them commented keeps the default pipeline fast (unit CI only).
+#
+# services:
+#   - name: postgres
+#     image: postgres:16-alpine
+#     environment:
+#       POSTGRES_USER: satoshiflow
+#       POSTGRES_PASSWORD: satoshiflow
+#       POSTGRES_DB: satoshiflow_ci
+#   - name: redis
+#     image: redis:7-alpine
+
+steps:
+  - name: install
+    image: node:22-bookworm-slim
+    commands:
+      - corepack enable
+      - corepack prepare pnpm@10.33.4 --activate
+      - pnpm install --frozen-lockfile
+
+  - name: prisma-generate
+    image: node:22-bookworm-slim
+    # Dummy URL for `prisma generate` (schema requires DATABASE_URL; no live DB needed for unit CI).
+    environment:
+      DATABASE_URL: postgresql://satoshiflow:satoshiflow@127.0.0.1:5432/satoshiflow_ci?schema=public
+    commands:
+      - corepack enable
+      - pnpm --filter @satoshiflow/database prisma:generate
+
+  - name: typecheck
+    image: node:22-bookworm-slim
+    environment:
+      DATABASE_URL: postgresql://satoshiflow:satoshiflow@127.0.0.1:5432/satoshiflow_ci?schema=public
+    commands:
+      - corepack enable
+      - pnpm typecheck
+
+  - name: lint
+    image: node:22-bookworm-slim
+    commands:
+      - corepack enable
+      - pnpm lint
+
+  - name: test
+    image: node:22-bookworm-slim
+    environment:
+      DATABASE_URL: postgresql://satoshiflow:satoshiflow@127.0.0.1:5432/satoshiflow_ci?schema=public
+    commands:
+      - corepack enable
+      - pnpm test
+
+  - name: build
+    image: node:22-bookworm-slim
+    environment:
+      DATABASE_URL: postgresql://satoshiflow:satoshiflow@127.0.0.1:5432/satoshiflow_ci?schema=public
+    commands:
+      - corepack enable
+      - pnpm build
+
+  # Optional integration suite (needs services: postgres + redis above).
+  # - name: test-integration
+  #   image: node:22-bookworm-slim
+  #   environment:
+  #     DATABASE_URL: postgresql://satoshiflow:satoshiflow@postgres:5432/satoshiflow_ci?schema=public
+  #     REDIS_URL: redis://redis:6379
+  #   commands:
+  #     - corepack enable
+  #     - pnpm test:integration

@@ -29,6 +29,7 @@ Legend:
 | [runbooks/REORG_AND_STUCK_PAYMENT.md](./runbooks/REORG_AND_STUCK_PAYMENT.md) | **Implemented (doc)** |
 | [runbooks/NODE_FAILOVER_AND_KEY_ROTATION.md](./runbooks/NODE_FAILOVER_AND_KEY_ROTATION.md) | **Implemented (doc)** |
 | [runbooks/RECONCILIATION_MISMATCH.md](./runbooks/RECONCILIATION_MISMATCH.md) | **Implemented (doc)** |
+| [runbooks/SELF_HOSTED_CI.md](./runbooks/SELF_HOSTED_CI.md) | **Implemented (doc)** — Woodpecker self-hosted CI + local pre-push |
 
 ---
 
