@@ -29,7 +29,9 @@
     "regtest:up": "bash scripts/regtest/start.sh",
     "regtest:down": "bash scripts/regtest/reset.sh",
     "regtest:bootstrap": "bash scripts/regtest/bootstrap.sh",
-    "regtest:balances": "bash scripts/regtest/balances.sh"
+    "regtest:balances": "bash scripts/regtest/balances.sh",
+    "hooks:install": "bash scripts/install-git-hooks.sh",
+    "verify:local": "bash scripts/pre-push-check.sh"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

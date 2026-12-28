@@ -1,0 +1,61 @@
+# Woodpecker CI server + agent (self-hosted).
+#
+# ISOLATION RULE: Run this stack on a dedicated staging VPS or the maintainer's
+# own PC. Do NOT deploy Woodpecker on the live production payment server —
+# the agent mounts the Docker socket and pipelines effectively have root on
+# the host. See docs/runbooks/SELF_HOSTED_CI.md.
+#
+# Usage (from repo root):
+#   cp infra/ci/.env.woodpecker.example infra/ci/.env.woodpecker
+#   # edit infra/ci/.env.woodpecker
+#   docker compose -f infra/ci/docker-compose.woodpecker.yml --env-file infra/ci/.env.woodpecker up -d
+
+name: satoshiflow-woodpecker
+
+services:
+  woodpecker-server:
+    image: woodpeckerci/woodpecker-server:v3
+    restart: unless-stopped
+    ports:
+      # Bind to localhost by default; put a reverse proxy (Caddy/nginx) in front for HTTPS.
+      - "${WOODPECKER_HTTP_BIND:-127.0.0.1:8000}:8000"
+    environment:
+      WOODPECKER_OPEN: ${WOODPECKER_OPEN:-true}
+      WOODPECKER_ADMIN: ${WOODPECKER_ADMIN}
+      WOODPECKER_HOST: ${WOODPECKER_HOST}
+      WOODPECKER_GITHUB: "true"
+      WOODPECKER_GITHUB_CLIENT: ${WOODPECKER_GITHUB_CLIENT}
+      WOODPECKER_GITHUB_SECRET: ${WOODPECKER_GITHUB_SECRET}
+      WOODPECKER_AGENT_SECRET: ${WOODPECKER_AGENT_SECRET}
+      # Optional: notify a Slack incoming webhook (or any HTTP webhook) on pipeline status.
+      # WOODPECKER_WEBHOOK: ${WOODPECKER_WEBHOOK:-}
+    volumes:
+      - woodpecker-server-data:/var/lib/woodpecker
+    networks:
+      - woodpecker
+
+  woodpecker-agent:
+    image: woodpeckerci/woodpecker-agent:v3
+    command: agent
+    restart: unless-stopped
+    depends_on:
+      - woodpecker-server
+    environment:
+      WOODPECKER_SERVER: woodpecker-server:9000
+      WOODPECKER_AGENT_SECRET: ${WOODPECKER_AGENT_SECRET}
+      WOODPECKER_MAX_WORKFLOWS: ${WOODPECKER_MAX_WORKFLOWS:-2}
+    volumes:
+      - woodpecker-agent-config:/etc/woodpecker
+      # Required so the agent can start pipeline step containers.
+      # SECURITY: only expose this socket on a CI-dedicated host you trust.
+      - ${WOODPECKER_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+    networks:
+      - woodpecker
+
+volumes:
+  woodpecker-server-data:
+  woodpecker-agent-config:
+
+networks:
+  woodpecker:
+    driver: bridge
