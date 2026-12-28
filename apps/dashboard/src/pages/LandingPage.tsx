@@ -1,52 +1,69 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { getApiBaseUrl } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.js';
+import { PaymentModeFlow } from './landing/PaymentModeFlow.js';
+import { RoutingTopology3D } from './landing/RoutingTopology3D.js';
+import { PAYMENT_MODES, type PaymentModeId } from './landing/paymentModes.js';
+import { useCountUp, useInView, usePrefersReducedMotion } from './landing/hooks.js';
 import './landing.css';
 
-const PAYMENT_MODES = [
-  {
-    id: 'checkout',
-    title: 'One-Time Checkout',
-    blurb: 'Hosted Bitcoin and Lightning invoices with a 0.5% live fee.',
-    detail:
-      'Create a payment intent, send the customer to hosted checkout, and settle merchant sats plus the platform fee split without taking custody of keys or coins.',
-  },
-  {
-    id: 'subscriptions',
-    title: 'Recurring Subscriptions + NWC NIP-47',
-    blurb: 'Plans, dunning, and wallet-connect mandates.',
-    detail:
-      'Bill on DAILY through YEARLY intervals. Attach an NWC NIP-47 mandate with a spend cap and period so renewals can pull from the customer wallet, with invoice fallback and grace windows.',
-  },
-  {
-    id: 'layaway',
-    title: 'Pay Small Small Layaway',
-    blurb: 'Instalments with fiat-pegged or fixed crypto targets.',
-    detail:
-      'Open a layaway plan, collect partial payments, and track paidMinor against targetAmountMinor. FX policy stays visible: FIXED_CRYPTO_TARGET, FIAT_PEGGED_DYNAMIC, or STABLECOIN_1_TO_1.',
-  },
-  {
-    id: 'microcredits',
-    title: 'L402 Micro-Credits',
-    blurb: 'Prepaid millisatoshi balances for metered APIs.',
-    detail:
-      'Issue L402 challenges, top up prepaid accounts in sats, and debit usage in msats. Balances stay merchant-scoped and never require SatoshiFlow to hold customer keys.',
-  },
-  {
-    id: 'multirail',
-    title: 'Future Multi-Rail USDT/USDC SettlementRail',
-    blurb: 'Same ledger model, additional settlement rails later.',
-    detail:
-      'The payment engine is rail-shaped. Bitcoin and Lightning ship today; USDT/USDC SettlementRail is the planned expansion that keeps merchant-direct receipts and fee obligations on one journal.',
-  },
-] as const;
+function RevealSection({
+  id,
+  className,
+  children,
+}: {
+  id?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [ref, inView] = useInView<HTMLElement>();
+  return (
+    <section
+      ref={ref}
+      id={id}
+      className={`landing-section reveal ${inView ? 'is-visible' : ''} ${className ?? ''}`.trim()}
+    >
+      {children}
+    </section>
+  );
+}
+
+function MetricCounters() {
+  const reducedMotion = usePrefersReducedMotion();
+  const [ref, inView] = useInView<HTMLDivElement>();
+  const fee = useCountUp(0.5, inView, reducedMotion, 1100);
+  const merchant = useCountUp(99.5, inView, reducedMotion, 1300);
+  const upfront = useCountUp(0, inView, reducedMotion, 700);
+
+  return (
+    <div ref={ref} className="hero-metrics" aria-label="Key pricing metrics">
+      <div>
+        <strong>${upfront.toFixed(0)}</strong>
+        <span>upfront</span>
+      </div>
+      <div>
+        <strong>{fee.toFixed(1)}%</strong>
+        <span>flat live fee</span>
+      </div>
+      <div>
+        <strong>{merchant.toFixed(1)}%</strong>
+        <span>direct to merchant ₿</span>
+      </div>
+    </div>
+  );
+}
 
 export function LandingPage() {
   const auth = useAuth();
-  const [modeId, setModeId] = useState<(typeof PAYMENT_MODES)[number]['id']>('checkout');
+  const reducedMotion = usePrefersReducedMotion();
+  const [modeId, setModeId] = useState<PaymentModeId>('checkout');
   const [sdkTab, setSdkTab] = useState<'js' | 'python'>('js');
-  const selected = PAYMENT_MODES.find((mode) => mode.id === modeId) ?? PAYMENT_MODES[0];
+  const [copied, setCopied] = useState(false);
+  const tabIndicatorRef = useRef<HTMLSpanElement | null>(null);
+  const jsTabRef = useRef<HTMLButtonElement | null>(null);
+  const pyTabRef = useRef<HTMLButtonElement | null>(null);
+  const selected = PAYMENT_MODES.find((mode) => mode.id === modeId) ?? PAYMENT_MODES[0]!;
   const apiBase = getApiBaseUrl();
 
   const jsSnippet = useMemo(
@@ -69,11 +86,42 @@ payments = client.payments.list({"limit": 10})`,
     [],
   );
 
+  const activeSnippet = sdkTab === 'js' ? jsSnippet : pySnippet;
+
+  useEffect(() => {
+    const indicator = tabIndicatorRef.current;
+    const active = sdkTab === 'js' ? jsTabRef.current : pyTabRef.current;
+    if (!indicator || !active) {
+      return;
+    }
+    indicator.style.width = `${active.offsetWidth}px`;
+    indicator.style.transform = `translateX(${active.offsetLeft}px)`;
+  }, [sdkTab]);
+
+  useEffect(() => {
+    if (!copied) {
+      return;
+    }
+    const timer = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const copySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(activeSnippet);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
   return (
-    <div className="landing">
+    <div className={`landing ${reducedMotion ? 'reduced-motion' : ''}`}>
       <header className="landing-nav">
         <Link to="/" className="landing-brand">
-          <span className="landing-mark">₿</span>
+          <span className="landing-mark" aria-hidden="true">
+            ₿
+          </span>
           SatoshiFlow
         </Link>
         <nav className="landing-nav-links" aria-label="Landing">
@@ -95,25 +143,39 @@ payments = client.payments.list({"limit": 10})`,
       </header>
 
       <section className="landing-hero">
-        <div className="landing-hero-inner">
-          <p className="landing-kicker">SatoshiFlow</p>
-          <h1>Non-Custodial Bitcoin & Lightning Payment Infrastructure</h1>
-          <p className="landing-hero-copy">$0 upfront, 0.5% flat live fee, zero custody. Watch-only descriptors, scoped macaroons, and merchant-direct settlement.</p>
-          <div className="landing-hero-ctas">
-            <Link className="landing-btn landing-btn-primary" to="/register">
-              Create Free Account
-            </Link>
-            <Link className="landing-btn landing-btn-ghost" to="/login">
-              Sign In
-            </Link>
-            <a className="landing-btn landing-btn-ghost" href="#architecture">
-              Explore Architecture
-            </a>
+        <div className="landing-hero-grid">
+          <div className="landing-hero-inner">
+            <p className="landing-kicker">SatoshiFlow</p>
+            <h1>Non-Custodial Bitcoin & Lightning Payment Infrastructure</h1>
+            <p className="landing-hero-copy">
+              $0 upfront, 0.5% flat live fee, zero custody. Watch-only descriptors, scoped macaroons, and merchant-direct
+              settlement.
+            </p>
+            <div className="landing-hero-ctas">
+              <Link className="landing-btn landing-btn-primary" to="/register">
+                Create Free Account
+              </Link>
+              <Link className="landing-btn landing-btn-ghost" to="/login">
+                Sign In
+              </Link>
+              <a className="landing-btn landing-btn-ghost" href="#architecture">
+                Explore Architecture
+              </a>
+            </div>
+            <MetricCounters />
+            <p className="hero-motif-line" aria-hidden="true">
+              <span className="motif-dollar">$</span>
+              <span>priced commerce</span>
+              <span className="motif-sep" />
+              <span className="motif-btc">₿</span>
+              <span>settled on Bitcoin & Lightning</span>
+            </p>
           </div>
+          <RoutingTopology3D />
         </div>
       </section>
 
-      <section className="landing-section" id="modes">
+      <RevealSection id="modes">
         <h2>Five payment modes</h2>
         <p className="landing-lead">Pick a rail of commerce. Each mode writes to the same non-custodial ledger.</p>
         <div className="mode-grid">
@@ -134,11 +196,12 @@ payments = client.payments.list({"limit": 10})`,
           <article className="mode-detail">
             <h3>{selected.title}</h3>
             <p>{selected.detail}</p>
+            <PaymentModeFlow mode={selected} />
           </article>
         </div>
-      </section>
+      </RevealSection>
 
-      <section className="landing-section" id="architecture">
+      <RevealSection id="architecture">
         <h2>Non-custodial architecture & security</h2>
         <p className="landing-lead">SatoshiFlow orchestrates invoices and proofs. Keys and coins stay with the merchant.</p>
         <div className="arch-grid">
@@ -159,24 +222,42 @@ payments = client.payments.list({"limit": 10})`,
             <p>Signed event deliveries let your stack verify payment, subscription, and layaway transitions.</p>
           </article>
         </div>
-      </section>
+      </RevealSection>
 
-      <section className="landing-section" id="developers">
+      <RevealSection id="developers">
         <h2>Multi-business API & DX</h2>
         <p className="landing-lead">
           Issue <span>sf_test_</span> and <span>sf_live_</span> keys per business, then call the same REST surface from
           JavaScript or Python.
         </p>
-        <div className="dx-tabs" role="tablist" aria-label="SDK language">
-          <button type="button" role="tab" aria-selected={sdkTab === 'js'} onClick={() => setSdkTab('js')}>
-            JS / TS
-          </button>
-          <button type="button" role="tab" aria-selected={sdkTab === 'python'} onClick={() => setSdkTab('python')}>
-            Python
+        <div className="dx-toolbar">
+          <div className="dx-tabs" role="tablist" aria-label="SDK language">
+            <span className="dx-tab-indicator" ref={tabIndicatorRef} aria-hidden="true" />
+            <button
+              ref={jsTabRef}
+              type="button"
+              role="tab"
+              aria-selected={sdkTab === 'js'}
+              onClick={() => setSdkTab('js')}
+            >
+              TypeScript / JS
+            </button>
+            <button
+              ref={pyTabRef}
+              type="button"
+              role="tab"
+              aria-selected={sdkTab === 'python'}
+              onClick={() => setSdkTab('python')}
+            >
+              Python
+            </button>
+          </div>
+          <button type="button" className="landing-btn landing-btn-ghost dx-copy" onClick={() => void copySnippet()}>
+            {copied ? 'Copied' : 'Copy'}
           </button>
         </div>
-        <pre className="landing-code">{sdkTab === 'js' ? jsSnippet : pySnippet}</pre>
-      </section>
+        <pre className="landing-code">{activeSnippet}</pre>
+      </RevealSection>
 
       <footer className="landing-footer">
         <div>SatoshiFlow · merchant-direct Bitcoin & Lightning</div>
