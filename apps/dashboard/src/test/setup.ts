@@ -6,7 +6,7 @@ afterEach(() => {
   cleanup();
 });
 
-// jsdom does not implement Canvas 2D; stub enough for RoutingTopology3D mounts.
+// jsdom does not implement Canvas 2D; stub enough for RoutingTopology3D and SatomotoFlowLogo mounts.
 if (typeof HTMLCanvasElement !== 'undefined') {
   HTMLCanvasElement.prototype.getContext = vi.fn(() => {
     const noop = () => undefined;
@@ -18,6 +18,10 @@ if (typeof HTMLCanvasElement !== 'undefined') {
       moveTo: noop,
       lineTo: noop,
       quadraticCurveTo: noop,
+      bezierCurveTo: noop,
+      translate: noop,
+      scale: noop,
+      rotate: noop,
       closePath: noop,
       stroke: noop,
       fill: noop,

@@ -12,7 +12,7 @@ describe('App routing', () => {
         <App />
       </MemoryRouter>,
     );
-    expect(screen.getByText('SatoshiFlow', { selector: '.landing-kicker' })).toBeInTheDocument();
+    expect(document.querySelector('.landing-kicker')).toHaveTextContent('Satomoto Flow');
     expect(
       screen.getByRole('heading', { name: /Non-Custodial Bitcoin & Lightning Payment Infrastructure/i }),
     ).toBeInTheDocument();

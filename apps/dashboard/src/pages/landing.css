@@ -26,38 +26,65 @@
 }
 
 .landing-nav {
+  --nav-progress: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1.1rem 1.5rem;
+  padding: calc(1.1rem - 0.5rem * var(--nav-progress)) 1.5rem;
   position: sticky;
   top: 0;
   z-index: 20;
   backdrop-filter: blur(14px);
   background: rgb(248 250 252 / 0.84);
   border-bottom: 1px solid var(--line);
+  box-shadow: 0 10px 28px rgb(15 23 42 / calc(0.08 * var(--nav-progress)));
+  transition:
+    background 0.3s ease,
+    border-color 0.3s ease,
+    color 0.3s ease;
+}
+
+.landing-nav.is-on-dark {
+  background: rgb(2 6 23 / calc(0.94 - 0.1 * var(--nav-progress)));
+  border-bottom-color: rgb(148 163 184 / 0.14);
+  box-shadow: 0 10px 28px rgb(2 6 23 / calc(0.35 * var(--nav-progress)));
+  color: #f8fafc;
+}
+
+.landing-nav.is-on-dark .landing-btn-ghost {
+  border-color: rgb(248 250 252 / 0.28);
+  color: #f8fafc;
+}
+
+.landing-nav.is-on-dark .landing-btn-ghost:hover {
+  border-color: rgb(248 250 252 / 0.5);
 }
 
 .landing-brand {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  font-family: Fraunces, Georgia, serif;
-  font-weight: 700;
-  font-size: 1.2rem;
-  letter-spacing: -0.02em;
+  min-width: 0;
+  border-radius: 0.6rem;
+  text-decoration: none;
+}
+
+.landing-brand:focus-visible {
+  outline: 2px solid var(--sats);
+  outline-offset: 4px;
 }
 
 .landing-mark {
-  width: 2.1rem;
-  height: 2.1rem;
-  border-radius: 0.45rem;
-  display: grid;
-  place-items: center;
-  background: var(--ink);
-  color: #f6c56b;
-  font-family: Fraunces, Georgia, serif;
+  min-width: 0;
+}
+
+.landing-mark canvas {
+  border-radius: 0.55rem;
+  transition: box-shadow 0.3s ease;
+}
+
+.landing-nav.is-on-dark .landing-mark canvas {
+  box-shadow: 0 0 0 1px rgb(247 147 26 / 0.12), 0 8px 22px rgb(247 147 26 / 0.12);
 }
 
 .landing-nav-links {
@@ -155,14 +182,82 @@
   animation: landing-rise 0.8s ease-out both;
 }
 
+.landing-hero-lockup {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.8rem, 2vw, 1.3rem);
+  margin: 0 0 0.9rem;
+}
+
+.landing-hero-mark canvas {
+  border-radius: 1.1rem;
+  box-shadow:
+    0 0 0 1px rgb(247 147 26 / 0.14),
+    0 18px 48px rgb(247 147 26 / 0.16);
+}
+
 .landing-hero .landing-kicker {
   font-family: Fraunces, Georgia, serif;
-  font-size: clamp(2.8rem, 8vw, 5.6rem);
-  line-height: 0.9;
+  font-weight: 700;
+  font-size: clamp(2.6rem, 6.4vw, 4.6rem);
+  line-height: 0.92;
   letter-spacing: -0.045em;
-  margin: 0 0 1rem;
+  margin: 0;
   color: #f8fafc;
   max-width: none;
+}
+
+.landing-hero .landing-kicker span {
+  color: var(--sats);
+}
+
+.hero-settle-demo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.75rem;
+  margin: 0 0 1.3rem;
+}
+
+.hero-settle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid rgb(247 147 26 / 0.4);
+  background: rgb(247 147 26 / 0.08);
+  color: #f6c56b;
+  font: 600 0.78rem Outfit, 'Segoe UI', sans-serif;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.landing .hero-settle-btn {
+  color: #f6c56b;
+}
+
+.hero-settle-btn:hover {
+  background: rgb(247 147 26 / 0.16);
+  border-color: rgb(247 147 26 / 0.7);
+}
+
+.hero-settle-btn:focus-visible {
+  outline: 2px solid var(--sats);
+  outline-offset: 2px;
+}
+
+.hero-settle-status {
+  color: #94a3b8;
+  font-size: 0.8rem;
+  transition: color 0.25s ease;
+}
+
+.hero-settle-status.is-confirmed {
+  color: #10b981;
+  font-weight: 600;
 }
 
 .landing-hero h1 {
@@ -680,6 +775,13 @@
   color: var(--ink-soft);
 }
 
+.landing-footer-brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
+}
+
 .landing-footer nav {
   display: flex;
   flex-wrap: wrap;
@@ -703,16 +805,13 @@
     gap: 0.5rem;
   }
 
-  .landing-brand {
-    font-size: 0.98rem;
-    gap: 0.45rem;
-    min-width: 0;
+  .landing-mark .satomoto-wordmark {
+    font-size: 0.98rem !important;
   }
 
-  .landing-mark {
-    width: 1.7rem;
-    height: 1.7rem;
-    flex-shrink: 0;
+  .landing-hero-mark canvas {
+    width: 64px !important;
+    height: 64px !important;
   }
 
   .landing-nav-links {
@@ -732,7 +831,7 @@
   }
 
   .landing-hero .landing-kicker {
-    font-size: clamp(2.4rem, 14vw, 3.4rem);
+    font-size: clamp(2rem, 10.5vw, 3rem);
   }
 
   .landing-section {

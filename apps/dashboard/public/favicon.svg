@@ -1,5 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SatoshiFlow">
-  <rect width="64" height="64" rx="14" fill="#0f172a"/>
-  <text x="20" y="42" font-family="Georgia, serif" font-size="28" font-weight="700" fill="#e2e8f0">$</text>
-  <text x="34" y="42" font-family="Georgia, serif" font-size="28" font-weight="700" fill="#f7931a">₿</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Satomoto Flow">
+  <defs>
+    <linearGradient id="sf-obsidian" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1120"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="96" height="96" rx="20" fill="url(#sf-obsidian)"/>
+  <rect x="2.75" y="2.75" width="94.5" height="94.5" rx="19.25" fill="none" stroke="#94a3b8" stroke-opacity="0.24" stroke-width="1.5"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M36 50 L45.5 40 L51.5 54 L55.5 46.5 L64 50" stroke="#f7931a" stroke-opacity="0.45" stroke-width="8"/>
+    <path d="M36 50 L45.5 40 L51.5 54 L55.5 46.5 L64 50" stroke="#f6c56b" stroke-width="3.6"/>
+    <g transform="translate(24 50) scale(1.45)" stroke="#e2e8f0" stroke-width="3.2">
+      <path d="M0 -14.5V14.5"/>
+      <path d="M7.2 -7.2C6.6 -11.4 -6.8 -11.6 -7.2 -5.8C-7.6 -0.4 7.6 0.4 7.2 5.8C6.8 11.6 -6.6 11.4 -7.2 7.2"/>
+    </g>
+    <g transform="translate(76 50) scale(1.45)" stroke="#f7931a" stroke-width="3.2">
+      <path d="M-2.8 -14.2V14.2M1.8 -14.2V-10.5M1.8 10.5V14.2"/>
+      <path d="M-6.2 -10.4H2.4C8.8 -10.4 8.8 -0.4 2 -0.4H-6.2M-6.2 -0.4H3.2C10 -0.4 10 10.4 2.6 10.4H-6.2M-5.2 -10.4V10.4"/>
+    </g>
+  </g>
 </svg>
