@@ -94,10 +94,14 @@ textarea {
   font-size: 1rem;
 }
 
-.brand p {
+.brand p,
+.brand .brand-subtitle {
   margin: 0;
   font-size: 0.75rem;
   color: #94a3b8;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .nav-list {

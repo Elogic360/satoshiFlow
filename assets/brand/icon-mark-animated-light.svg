@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Satomoto Flow">
+<style>
+@keyframes satomoto-conduit-pulse{from{stroke-dashoffset:32}to{stroke-dashoffset:-219.88}}
+.pulse{animation:satomoto-conduit-pulse 3s cubic-bezier(0.22,1,0.36,1) infinite}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none;opacity:0}}
+</style>
+<rect width="128" height="128" rx="22" fill="#FFFFFF"/>
+<defs>
+  <linearGradient id="g-light-a" gradientUnits="userSpaceOnUse" x1="20" y1="0" x2="108" y2="0">
+    <stop offset="0" stop-color="#059669"/><stop offset="0.30" stop-color="#10B981"/><stop offset="0.50" stop-color="#0891B2"/><stop offset="0.72" stop-color="#F7931A"/><stop offset="1" stop-color="#D97706"/>
+  </linearGradient>
+</defs>
+<g transform="translate(64 64) scale(0.88) translate(-71 -63)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(-8 -6)"><path d="M57 42 C57 33 50 28 42 28 C32 28 26 34 26 42 C26 50 33 54 42 58 C51 62 58 66 58 76 C58 86 51 92 42 92 C34 92 27 87 27 78" stroke="#059669" stroke-width="6.5"/></g>
+  <g transform="translate(12 -6)"><path d="M78 32 L96 32 C106 32 110 38 110 46 C110 54 106 60 96 60 L78 60 M78 60 L98 60 C110 60 114 67 114 78 C114 89 110 96 98 96 L78 96 M86 22 L86 32 M94 22 L94 32 M86 96 L86 106 M94 96 L94 106" stroke="#D97706" stroke-width="6.5"/></g>
+  <path d="M34 16 L34 98 C34 114 90 114 90 98 L90 26" stroke="url(#g-light-a)" stroke-width="6.5" pathLength="219.88"/>
+  <path class="pulse" d="M34 16 L34 98 C34 114 90 114 90 98 L90 26" stroke="#67E8F9" stroke-width="7.2" stroke-opacity="0.85" pathLength="219.88" stroke-dasharray="32 219.88" stroke-dashoffset="32"/>
+<path class="pulse" d="M34 16 L34 98 C34 114 90 114 90 98 L90 26" stroke="#ECFEFF" stroke-width="3.6" pathLength="219.88" stroke-dasharray="32 219.88" stroke-dashoffset="32"/>
+</g>
+</svg>

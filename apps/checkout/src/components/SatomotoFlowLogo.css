@@ -1,0 +1,27 @@
+@keyframes satomoto-conduit-pulse {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: -219.88;
+  }
+}
+
+.satomoto-conduit-pulse {
+  animation: satomoto-conduit-pulse 3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.satomoto-logo.is-bursting .satomoto-mark {
+  filter: drop-shadow(0 0 14px rgba(103, 232, 249, 0.55));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .satomoto-conduit-pulse {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .satomoto-logo .satomoto-mark {
+    transition: none !important;
+  }
+}

@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { formatApiError } from '../api/client.js';
+import { SatomotoFlowLogo } from '../pages/landing/SatomotoFlowLogo.js';
 import { useAuth } from './AuthContext.js';
 
 export function LoginPage() {
@@ -31,10 +32,9 @@ export function LoginPage() {
     <div className="auth-page">
       <div className="auth-card card stack">
         <div className="brand">
-          <div className="brand-mark">₿</div>
+          <SatomotoFlowLogo variant="conduit" size={36} theme="dark" showWordmark={false} />
           <div>
-            <h1>SatoshiFlow</h1>
-            <p>Merchant Portal</p>
+            <p className="brand-subtitle">Merchant Portal</p>
           </div>
         </div>
         <h2>Sign in</h2>

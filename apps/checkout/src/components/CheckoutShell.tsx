@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { SseConnectionState } from '../hooks/useCheckoutSession.js';
+import { SatomotoFlowLogo } from './SatomotoFlowLogo.js';
 
 export interface CheckoutShellProps {
   children: ReactNode;
@@ -27,11 +28,9 @@ export function CheckoutShell({ children, connectionState, paymentId }: Checkout
   return (
     <div className="checkout-page">
       <header className="checkout-brand">
-        <div className="brand-mark" aria-hidden>
-          ₿
-        </div>
+        <SatomotoFlowLogo size={32} theme="dark" showWordmark={false} />
         <div className="brand-text">
-          Satoshi<span className="brand-accent">Flow</span> Pay
+          <span className="brand-product">Pay</span>
         </div>
         <div
           className={`connection-pill ${live ? 'connection-pill--live' : ''}`}

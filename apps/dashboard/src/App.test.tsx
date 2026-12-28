@@ -12,7 +12,9 @@ describe('App routing', () => {
         <App />
       </MemoryRouter>,
     );
-    expect(document.querySelector('.landing-kicker')).toHaveTextContent('Satomoto Flow');
+    expect(screen.getByRole('link', { name: 'Satomoto Flow home' })).toBeInTheDocument();
+    expect(screen.getAllByRole('img', { name: 'Satomoto Flow' }).length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('.satomoto-wordmark')).toHaveLength(0);
     expect(
       screen.getByRole('heading', { name: /Non-Custodial Bitcoin & Lightning Payment Infrastructure/i }),
     ).toBeInTheDocument();

@@ -72,6 +72,14 @@ body {
   font-size: 0.9rem;
 }
 
+.brand-product {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 .brand-text {
   font-weight: 700;
   font-size: 1.05rem;

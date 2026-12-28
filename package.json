@@ -38,6 +38,8 @@
     "eslint-config-prettier": "^10.1.8",
     "globals": "^16.5.0",
     "prettier": "^3.6.2",
+    "sharp": "^0.35.6",
+    "to-ico": "^1.1.5",
     "tsx": "^4.20.5",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.48.0",

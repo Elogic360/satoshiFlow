@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatApiError } from '../api/client.js';
+import { SatomotoFlowLogo } from '../pages/landing/SatomotoFlowLogo.js';
 import { useAuth } from './AuthContext.js';
 
 export function RegisterPage() {
@@ -90,10 +91,9 @@ function RegisterHeading() {
   return (
     <>
       <div className="brand">
-        <div className="brand-mark">₿</div>
+        <SatomotoFlowLogo variant="conduit" size={36} theme="dark" showWordmark={false} />
         <div>
-          <h1>SatoshiFlow</h1>
-          <p>Merchant Portal</p>
+          <p className="brand-subtitle">Merchant Portal</p>
         </div>
       </div>
       <h2>Register merchant</h2>
